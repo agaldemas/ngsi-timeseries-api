@@ -3,7 +3,7 @@ version: '3'
 services:
 
   orion:
-    image: fiware/orion:${ORION_VERSION:-1.15.1}
+    image: fiware/orion:${ORION_VERSION:-2.0.0}
     ports:
       - "1026:1026"
     command: -logLevel DEBUG -noCache -dbhost mongo
@@ -16,29 +16,15 @@ services:
       retries: 3
 
   mongo:
-    image: mongo:3.2
+    image: mongo:3.2.19
     ports:
       - "27017:27017"
     volumes:
       - mongodata:/data/db
 
-  quantumleap:
-    image: ${QL_IMAGE:-smartsdk/quantumleap}
-    ports:
-      - "8668:8668"
-    depends_on:
-      - mongo
-      - orion
-      - crate
-    environment:
-      - CRATE_HOST=${CRATE_HOST:-crate}
-      - USE_GEOCODING=True
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-
   crate:
-    image: crate:${CRATE_VERSION:-3.0.5}
-    command: crate -Clicense.enterprise=false -Cauth.host_based.enabled=false
+    image: crate:${CRATE_VERSION:-4.1.4}
+    command: crate -Cauth.host_based.enabled=false
       -Ccluster.name=democluster -Chttp.cors.enabled=true -Chttp.cors.allow-origin="*"
     ports:
       # Admin UI
@@ -52,21 +38,56 @@ services:
     image: grafana/grafana
     ports:
       - "3000:3000"
-    environment:
-      - GF_INSTALL_PLUGINS=crate-datasource,grafana-clock-panel,grafana-worldmap-panel
     depends_on:
       - crate
 
   redis:
-    image: redis
-    deploy:
-      # Scaling Redis requires some extra work.
-      # See https://get-reddie.com/blog/redis4-cluster-docker-compose/
-      replicas: 1
+    image: redis:${REDIS_VERSION:-4}
     ports:
       - "6379:6379"
     volumes:
       - redisdata:/data
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    restart: always
+    environment:
+    - REDIS_HOSTS=local:redis:6379:1
+    ports:
+    - "8081:8081"
+
+  timescale:
+    image: timescale/timescaledb-postgis:${TIMESCALE_VERSION}
+    ports:
+      - "5432:5432"
+      # Don't expose container port 5432 with the same number outside of the
+      # swarm. In the Travis test env, there's already a PG instance running
+      # on port 5432!
+    environment:
+      - POSTGRES_PASSWORD=*
+
+  pgadmin:
+    image: dpage/pgadmin4:4.26
+    restart: always
+    environment:
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
+      - PGADMIN_CONFIG_SERVER_MODE=False
+      - PGADMIN_DEFAULT_EMAIL=admin@admin.org
+      - PGADMIN_DEFAULT_PASSWORD=admin
+      - PGADMIN_LISTEN_PORT=80
+    ports:
+      - "8080:80"
+
+  quantumleap-db-setup:
+    build: ../timescale-container/
+    image: quantumleap-db-setup
+    depends_on:
+      - timescale
+    environment:
+      - QL_DB_PASS=*
+      - QL_DB_INIT_DIR=/ql-db-init
+      - PG_HOST=timescale
+      - PG_PASS=*
 
 volumes:
   mongodata:
@@ -75,5 +96,3 @@ volumes:
 
 networks:
     default:
-        driver_opts:
-            com.docker.network.driver.mtu: ${DOCKER_MTU:-1400}

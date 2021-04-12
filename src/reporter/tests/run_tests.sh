@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-
-docker build -t quantumleap ../../../
+docker-compose build quantumleap-db-setup
+docker-compose pull crate
+docker-compose pull timescale
+docker-compose pull redis
 
 docker-compose up -d
 sleep 20
 
-docker run -ti --rm --network tests_reportertests quantumleap pytest reporter/tests
+cd ../../../
+pytest src/reporter/ \
+       --cov-report= --cov-config=.coveragerc --cov-append --cov=src/ \
+       --junitxml=test-results/junit-reporter.xml
 r=$?
+cd -
 
-docker-compose down
+docker-compose down -v
 exit $r

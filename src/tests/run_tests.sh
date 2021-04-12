@@ -1,17 +1,55 @@
 #!/usr/bin/env bash
 
-docker build -t quantumleap ../../.
+# Prepare Docker Images
+docker pull ${QL_PREV_IMAGE}
+docker build -t orchestracities/quantumleap ../../
+CRATE_VERSION=${PREV_CRATE} docker-compose pull --ignore-pull-failures
 
-export QL_IMAGE=quantumleap
+tot=0
 
-docker-compose -f ../../docker/docker-compose-dev.yml up -d
-sleep 60
+# Launch services with previous CRATE and QL version
+echo "\n"
+echo "Launch services with previous CRATE and QL version"
+CRATE_VERSION=${PREV_CRATE} QL_IMAGE=${QL_PREV_IMAGE} docker-compose up -d
+sleep 20
 
-docker run -ti --rm --network docker_default \
-    -e ORION_URL="http://orion:1026" \
-    -e QL_URL="http://quantumleap:8668" \
-    quantumleap pytest tests/test_integration.py
-r=$?
 
-docker-compose -f ../../docker/docker-compose-dev.yml down -v
-exit $r
+ORION_BC_HOST=`docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps | grep "1026" | awk '{ print $1 }')`
+QL_BC_HOST=`docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps | grep "8668" | awk '{ print $1 }')`
+
+# Load data
+echo "\n"
+echo "Load data"
+docker run -ti --rm --network tests_default \
+           -e ORION_URL="http://$ORION_BC_HOST:1026" \
+           -e QL_URL="http://$QL_BC_HOST:8668" \
+           --entrypoint "" \
+           -e USE_FLASK=TRUE \
+           smartsdk/quantumleap:0.8.0 python tests/common.py
+
+# Restart QL on development version and CRATE on current version
+docker-compose stop quantumleap
+CRATE_VERSION=${CRATE_VERSION} QL_IMAGE=orchestracities/quantumleap docker-compose up -d
+sleep 40
+
+# Backwards Compatibility Test
+echo "\n"
+echo "Backwards Compatibility Test"
+cd ../../
+pytest src/tests/test_bc.py --cov-report= --cov-config=.coveragerc --cov-append --cov=src/ \
+    --junitxml=test-results/junit-bc.xml
+tot=$?
+
+# Integration Test
+echo "\n"
+echo "Integration Test"
+pytest src/tests/test_integration.py --cov-report= --cov-config=.coveragerc --cov-append --cov=src/ \
+    --junitxml=test-results/junit-it.xml
+loc=$?
+if [ "$tot" -eq 0 ]; then
+  tot=$loc
+fi
+cd -
+
+docker-compose down -v
+exit ${tot}

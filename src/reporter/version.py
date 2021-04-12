@@ -1,5 +1,6 @@
 
+
 def version():
     return {
-        'version': '0.5.0'
+        'version': '0.8.2-dev'
     }

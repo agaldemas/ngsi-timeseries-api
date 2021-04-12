@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
 
-docker build -t quantumleap ../../../
+# Make sure **all** images are available before starting to test!
+docker-compose build quantumleap-db-setup
+docker-compose pull crate
+docker-compose pull timescale
+docker-compose pull redis
+# NOTE. The below command:
+#   docker-compose pull --include-deps crate timescale
+# fails on Travis for some obscure reasons which is why we're pulling
+# one image at a time.
 
 docker-compose up -d
-sleep 16
+sleep 20
 
-docker run -ti --rm --network tests_translatorstests quantumleap pytest translators/tests
+
+cd ../../../
+
+# Set test QL config file
+export QL_CONFIG='src/translators/tests/ql-config.yml'
+
+pytest src/translators/ --cov-report= --cov-config=.coveragerc --cov=src/ \
+  --junitxml=test-results/junit-translators.xml
 r=$?
 
-docker-compose down
+unset QL_CONFIG
+
+cd -
+
+docker-compose down -v
 exit $r

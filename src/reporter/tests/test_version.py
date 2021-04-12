@@ -1,11 +1,11 @@
-from conftest import QL_URL
+from conftest import QL_BASE_URL
 import requests
 
 
 def test_version():
-    version_url = "{}/version".format(QL_URL)
+    version_url = "{}/version".format(QL_BASE_URL)
     r = requests.get('{}'.format(version_url))
     assert r.status_code == 200, r.text
     assert r.json() == {
-        "version": "0.5.0"
+        "version": "0.8.2-dev"
     }

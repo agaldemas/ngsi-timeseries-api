@@ -48,12 +48,25 @@ def url(value):
     return node('http', mforest(node('url', value)))
 
 
+def custom(notification_url, *children):
+    return node('httpCustom',
+                mforest(node('url', notification_url), *children))
+
+
+def headers(*children):
+    return node('headers', mforest(*children))
+
+
+def http_header(name, value):
+    return node(name, value)
+
+
 def metadata(value):
     return node('metadata', value)
 
 
 def throttling(value):
-    return node('throttling', value if value else 1)
+    return node('throttling', value if value is not None else 1)
 
 
 def first_of(*xs):

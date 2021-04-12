@@ -1,23 +1,30 @@
-sudo: required
-
 language: python
 python:
-  - 3.6
+  - 3.8.5
 
 services:
   - docker
 
 install:
   - docker --version
-  - docker build -t quantumleap .
-  - docker-compose -f src/translators/tests/docker-compose.yml pull --ignore-pull-failures
-  - docker-compose -f src/reporter/tests/docker-compose.yml pull --ignore-pull-failures
-  - docker-compose -f src/geocoding/tests/docker-compose.yml pull --ignore-pull-failures
-  - docker-compose -f docker/docker-compose-dev.yml pull --ignore-pull-failures
+  - pip install pipenv
+
+before_script:
+  - pipenv install --dev
+  - sudo service postgresql stop
 
 script:
-  - source deps.env
+  - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+  - source setup_dev_env.sh
   - sh run_tests.sh
+
+after_success:
+  - coveralls
 
 notifications:
   email: false
+
+env:
+  jobs:
+    - CRATE_VERSION=4.0.12 QL_PREV_IMAGE=smartsdk/quantumleap:0.7.5 PREV_CRATE=3.3.5
+    - CRATE_VERSION=4.1.4 QL_PREV_IMAGE=smartsdk/quantumleap:0.7.5 PREV_CRATE=4.0.12

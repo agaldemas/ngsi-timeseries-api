@@ -5,13 +5,17 @@ import pymongo as pm
 import pytest
 import requests
 
-
-QL_HOST = os.environ.get('QL_HOST', "quantumleap")
+QL_HOST = os.environ.get('QL_HOST', 'quantumleap')
 QL_PORT = 8668
 QL_URL = "http://{}:{}/v2".format(QL_HOST, QL_PORT)
+QL_BASE_URL = "http://{}:{}".format(QL_HOST, QL_PORT)
+QL_DEFAULT_DB = os.environ.get('QL_DEFAULT_DB', 'crate')
 
 CRATE_HOST = os.environ.get('CRATE_HOST', 'crate')
 CRATE_PORT = 4200
+
+POSTGRES_HOST = os.environ.get('POSTGRES_HOST', 'timescale')
+POSTGRES_PORT = 5432
 
 REDIS_HOST = os.environ.get('REDIS_HOST', 'redis')
 REDIS_PORT = 6379
@@ -36,20 +40,52 @@ def clean_mongo():
     do_clean_mongo()
 
 
+def headers(service, service_path, content_type=True):
+    h = {}
+    if content_type:
+        h['Content-Type'] = 'application/json'
+    if service:
+        h['Fiware-Service'] = service
+    if service_path:
+        h['Fiware-ServicePath'] = service_path
+
+    return h
+
+
+# TODO we have fully fledged client library, why not using that?
 class OrionClient(object):
+
     def __init__(self, host, port):
         self.url = 'http://{}:{}'.format(host, port)
 
-    def subscribe(self, subscription):
+    def subscribe(self, subscription, service=None, service_path=None):
         r = requests.post('{}/v2/subscriptions'.format(self.url),
                           data=json.dumps(subscription),
-                          headers={'Content-Type': 'application/json'})
+                          headers=headers(service, service_path))
         return r
 
-    def insert(self, entity):
+    def insert(self, entity, service=None, service_path=None):
         r = requests.post('{}/v2/entities'.format(self.url),
                           data=json.dumps(entity),
-                          headers={'Content-Type': 'application/json'})
+                          headers=headers(service, service_path))
+        return r
+
+    def update_attr(self, entity_id, attrs, service=None, service_path=None):
+        r = requests.patch('{}/v2/entities/{}/attrs'.format(self.url, entity_id),
+                           data=json.dumps(attrs),
+                           headers=headers(service, service_path))
+        return r
+
+    def delete(self, entity_id, service=None, service_path=None):
+        r = requests.delete('{}/v2/entities/{}'.format(self.url, entity_id),
+                            headers=headers(service, service_path))
+        return r
+
+    def delete_subscription(self, subscription_id, service=None,
+                            service_path=None):
+        r = requests.delete(
+            '{}/v2/subscriptions/{}'.format(self.url, subscription_id),
+            headers=headers(service, service_path))
         return r
 
 
@@ -61,7 +97,8 @@ def orion_client():
 
 def do_clean_crate():
     from crate import client
-    conn = client.connect(["{}:{}".format(CRATE_HOST, CRATE_PORT)], error_trace=True)
+    conn = client.connect(["{}:{}".format(CRATE_HOST, CRATE_PORT)],
+                          error_trace=True)
     cursor = conn.cursor()
 
     try:
@@ -71,7 +108,14 @@ def do_clean_crate():
                        "where table_schema not in ('sys', "
                        "'information_schema', 'pg_catalog')")
         for (ts, tn) in cursor.rows:
-            cursor.execute("DROP TABLE IF EXISTS \"{}\".\"{}\"".format(ts, tn))
+            cursor.execute('DROP TABLE IF EXISTS "{}"."{}"'.format(ts, tn))
+            try:
+                # Just for bc test
+                cursor.execute('DROP TABLE IF EXISTS {}.{}'.format(ts, tn))
+            except exceptions.ProgrammingError:
+                # tests like test_accept_special_chars may break
+                pass
+
     finally:
         cursor.close()
 
@@ -118,7 +162,79 @@ def crate_translator(clean_crate):
                 pass
             return r
 
+        def entity_types(self, fiware_service=None, **kwargs):
+            r = CrateTranslator.query_entity_types(self, entity_type=None,
+                                                   fiware_service=fiware_service,
+                                                   **kwargs)
+            try:
+                self._refresh(r, fiware_service=fiware_service)
+            except exceptions.ProgrammingError:
+                pass
+            return r
+
+        def clean(self, fiware_service=None, **kwargs):
+            types = CrateTranslator.query_entity_types(self,
+                                                       fiware_service=fiware_service,
+                                                       **kwargs)
+            if types:
+                for t in types:
+                    CrateTranslator.drop_table(self, t,
+                                               fiware_service=fiware_service,
+                                               **kwargs)
+                try:
+                    self._refresh(types, fiware_service=fiware_service)
+                except exceptions.ProgrammingError:
+                    pass
+
     with Translator(host=CRATE_HOST, port=CRATE_PORT) as trans:
+        yield trans
+
+
+@pytest.fixture()
+def timescale_translator():
+    from src.translators.timescale import PostgresTranslator, \
+        PostgresConnectionData
+
+    class Translator(PostgresTranslator):
+
+        def insert(self, entities,
+                   fiware_service=None, fiware_servicepath=None):
+            r = PostgresTranslator.insert(self, entities,
+                                          fiware_service, fiware_servicepath)
+            return r
+
+        def delete_entity(self, entity_id, entity_type=None,
+                          fiware_service=None, **kwargs):
+            r = PostgresTranslator.delete_entity(self, entity_id, entity_type,
+                                                 fiware_service=fiware_service,
+                                                 **kwargs)
+            return r
+
+        def delete_entities(self, entity_type=None, fiware_service=None,
+                            **kwargs):
+            r = PostgresTranslator.delete_entities(self, entity_type,
+                                                   fiware_service=fiware_service,
+                                                   **kwargs)
+            return r
+
+        def entity_types(self, fiware_service=None, **kwargs):
+            r = PostgresTranslator.query_entity_types(self, entity_type=None,
+                                                      fiware_service=fiware_service,
+                                                      **kwargs)
+            return r
+
+        def clean(self, fiware_service=None, **kwargs):
+            types = PostgresTranslator.query_entity_types(self,
+                                                          fiware_service=fiware_service,
+                                                          **kwargs)
+            if types:
+                for t in types:
+                    PostgresTranslator.drop_table(self, t,
+                                                  fiware_service=fiware_service,
+                                                  **kwargs)
+
+    with Translator(PostgresConnectionData(host=POSTGRES_HOST,
+                                           port=POSTGRES_PORT)) as trans:
         yield trans
 
 
@@ -142,6 +258,120 @@ def entity():
 
 
 @pytest.fixture
+def sameEntityWithDifferentAttrs():
+    """
+    Two updates for the same entity with different attributes. The first
+    update has temperature and pressure but the second update has only
+    temperature.
+    """
+    entities = [
+        {
+            'id': 'Room1',
+            'type': 'Room',
+            'temperature': {
+                'value': 24.2,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            },
+            'pressure': {
+                'value': 720,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            }
+        },
+        {
+            'id': 'Room1',
+            'type': 'Room',
+            'temperature': {
+                'value': 25.2,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:29:30.000Z'
+                    }
+                }
+            }
+        }
+    ]
+    return entities
+
+
+@pytest.fixture
+def diffEntityWithDifferentAttrs():
+    """
+    Two updates for the same entity with different attributes. The first
+    update has temperature and pressure but the second update has only
+    temperature.
+    """
+    entities = [
+        {
+            'id': 'Room1',
+            'type': 'Room',
+            'temperature': {
+                'value': 24.2,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            },
+            'pressure': {
+                'value': 720,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            }
+        },
+        {
+            'id': 'Room2',
+            'type': 'Room',
+            'temperature': {
+                'value': 25.2,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            }
+        },
+        {
+            'id': 'Room3',
+            'type': 'Room',
+            'temperature': {
+                'value': 25.2,
+                'type': 'Number',
+                'metadata': {
+                    'dateModified': {
+                        'type': 'DateTime',
+                        'value': '2019-05-09T15:28:30.000Z'
+                    }
+                }
+            }
+        }
+    ]
+    return entities
+
+
+@pytest.fixture
 def air_quality_observed():
     """
     :return: dict
@@ -161,7 +391,7 @@ def air_quality_observed():
         },
         "dateObserved": {
             "type": "DateTime",
-            "value": "2016-03-14T17:00:00"
+            "value": "2016-03-14T17:00:00Z"
         },
         "location": {
             "value": {
@@ -231,7 +461,7 @@ def traffic_flow_observed():
         },
         'dateObservedFrom': {
             'type': 'Text',
-            'value': '2017-11-22T17:17:30.352635',
+            'value': '2017-11-22T17:17:30.352635Z',
         },
         'averageVehicleLength': {
             'type': 'Number',
@@ -263,7 +493,7 @@ def traffic_flow_observed():
         },
         'dateObservedTo': {
             'type': 'Text',
-            'value': '2017-11-22T17:17:40.352652'
+            'value': '2017-11-22T17:17:40.352652Z'
         },
         'location': {
             'type': 'StructuredValue',
@@ -277,4 +507,72 @@ def traffic_flow_observed():
             'value': 52.6,
         }
     }
+    return entity
+
+
+@pytest.fixture
+def ngsi_ld():
+    """
+    :return: dict
+        The NGSI LD model as received within an Orion notification.
+    """
+    entity = {
+        "id": "urn:ngsi-ld:Streetlight:streetlight:guadalajara:4567",
+        "type": "Streetlight",
+        "location": {
+            "type": "GeoProperty",
+            "value": {
+                "type": "Point",
+                "coordinates": [-3.164485591715449, 40.62785133667262]
+            }
+        },
+        "areaServed": {
+            "type": "Property",
+            "value": "Roundabouts city entrance"
+        },
+        "status": {
+            "type": "Property",
+            "value": "ok"
+        },
+        "refStreetlightGroup": {
+            "type": "Relationship",
+            "object": "urn:ngsi-ld:StreetlightGroup:streetlightgroup:G345"
+        },
+        "refStreetlightModel": {
+            "type": "Relationship",
+            "object": "urn:ngsi-ld:StreetlightModel:streetlightmodel:STEEL_Tubular_10m"
+        },
+        "circuit": {
+            "type": "Property",
+            "value": "C-456-A467"
+        },
+        "lanternHeight": {
+            "type": "Property",
+            "value": 10
+        },
+        "locationCategory": {
+            "type": "Property",
+            "value": "centralIsland"
+        },
+        "powerState": {
+            "type": "Property",
+            "value": "off"
+        },
+        "controllingMethod": {
+            "type": "Property",
+            "value": "individual"
+        },
+        "dateLastLampChange": {
+            "type": "Property",
+            "value": {
+                "@type": "DateTime",
+                "@value": "2016-07-08T08:02:21.753Z"
+            }
+        },
+        "@context": [
+            "https://schema.lab.fiware.org/ld/context",
+            "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld"
+        ]
+    }
+
     return entity

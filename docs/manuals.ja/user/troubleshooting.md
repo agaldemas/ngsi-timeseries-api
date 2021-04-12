@@ -8,7 +8,7 @@
 
 ## よくある質問
 
-#### 指示に従いましたが、何も起こりません
+### 指示に従いましたが、何も起こりません
 
 データがデータベースに保存されていない場合は、
 バグを報告する前に次の質問をしてください。
@@ -23,7 +23,6 @@
 
 つまり、Orion は挿入/更新の通知をトリガーしますか?
 
-
 - Orion のサブスクリプションにクエリと、そのようなサブスクリプションが
 
 表示されますか？その "last_success" はいつですか?
@@ -33,13 +32,12 @@
 の場所が表示されていますが、これは、コンテナ化された Orion の解決可能な URL
 ですか? 詳細については、[利用](./index.md)のセクションを参照してください。
 
-
 - ファイアウォールの背後にあるさまざまなコンポーネントを実行していますか?
 
 もしそうなら、対応するポートを開きましたか?
 [ポート](../admin/ports.md)のセクションを参照してください。
 
-#### データを取得できません
+### データを取得できません
 
 - テナントに正しい FIWARE ヘッダを使用していますか？
 
@@ -55,39 +53,43 @@
 返されたボディのメッセージを見てください。
 リクエストに重要なパラメータがないかもしれません。
 
+### エラーはありませんでしたが、ダッシュボードにデータが表示されません
 
-#### Grafana では CrateDB Datasource は利用できません
+データベースに十分なデータポイントがあること、および選択したタイムスライス
+(grafana の右上隅) が実際にデータがある時間範囲をカバーしていることを確認
+してください。
 
-デフォルトでは、QuantumLeap レシピは、CrateDB のプラグインがすでにインストールされている Grafana をデプロイします。
+### CrateDB をバックエンドとして使用すると、3D 座標が機能しません
 
-[Grafana セクション](../admin/grafana.md)で説明されているように
-データソースを作成中にオプションとして CrateDB が表示されない場合は、Grafana
-コンテナがインターネット接続に失敗したか、
-プラグインのダウンロードとインストールに失敗したか、または プラグインを
-インストールする必要がある外部 Grafana インスタンスを使用しています。
+次のようなエラーを見つけた場合：
 
-CrateDB のデータソース・プラグインのドキュメントはここで、一般的に、Grafana
-プラグインのインストールに関するドキュメントは
-[ここ](http://docs.grafana.org/plugins/installation/)です。
+```bash
+crate.client.exceptions.ProgrammingError: SQLActionException[ColumnValidationException: Validation failed for location: Cannot cast {"coordinates"=[51.716783624, 8.752131611, 23], "type"='Point'} to type geo_shape]
+```
+
+これは、[管理ドキュメント](../admin/crate.md)に記載されているとおり
+CrateDB が 3D 座標をサポートしていないという事実に関連しています。
 
 ## バグ・レポート
 
 バグは、github リポジトリの
-[issues](https://github.com/smartsdk/ngsi-timeseries-api/issues)
+[issues](https://github.com/orchestracities/ngsi-timeseries-api/issues)
 の形で報告する必要があります。
 
-繰り返される issues を報告する前に、既に報告された issues を見てください :)
+重複した issues を報告する前に、既に報告された issues を見てください :)
 
 できるだけ多くのコンテキスト情報を含め、理想的には次のものも含めます。
 
 - 問題を引き起こした可能性のある挿入されたエンティティ。例えば :
 
-        {
-            'id': 'MyEntityId',
-            'type': 'MyEntityType',
-            'attr1': 'blabla',
-            ...
-        }
+  ```json
+  {
+      'id': 'MyEntityId',
+      'type': 'MyEntityType',
+      'attr1': 'blabla',
+      ...
+  }
+  ```
 
 - あなたが作成したサブスクリプションのペイロード。Orionのドキュメントの
 

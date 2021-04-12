@@ -1,36 +1,76 @@
 #!/bin/bash
 
-docker build -t quantumleap .
+echo "creating test directory..."
+mkdir -p test-results
 
-cd src/translators/tests
-sh run_tests.sh
+
+
+test_suite_header () {
+  echo "======================================================================="
+  echo "        $1 TESTS"
+  echo "======================================================================="
+}
+
 tot=$?
-cd -
 
-cd src/reporter/tests
-sh run_tests.sh
-loc=$?
-if [ "$tot" -eq 0 ]; then
-   tot=$loc
+if [ -z $tests ] || [ $tests = "translator" ]; then
+  cd src/translators/tests
+  test_suite_header "TRANSLATOR"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
 fi
-cd -
 
-cd src/geocoding/tests
-sh run_tests.sh
-loc=$?
-if [ "$tot" -eq 0 ]; then
-   tot=$loc
+if [ -z $tests ] || [ $tests = "reporter" ]; then
+  cd src/reporter/tests
+  test_suite_header "REPORTER"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
 fi
-cd -
 
-cd src/tests/
-sh run_tests.sh
-loc=$?
-if [ "$tot" -eq 0 ]; then
-   tot=$loc
+if [ -z $tests ] || [ $tests = "others" ]; then
+  cd src/geocoding/tests
+  test_suite_header "GEO-CODING"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
+
+  cd src/sql/tests
+  test_suite_header "SQL"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
+
+  cd src/utils/tests
+  test_suite_header "UTILS"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
+
+  cd src/tests/
+  test_suite_header "BACKWARD COMPAT & INTEGRATION"
+  sh run_tests.sh
+  loc=$?
+  if [ "$tot" -eq 0 ]; then
+    tot=$loc
+  fi
+  cd -
 fi
-cd -
-
-docker rmi quantumleap
 
 exit $tot

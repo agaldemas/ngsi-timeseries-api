@@ -1,9 +1,8 @@
 swagger: '2.0'  # For 3.0 see (https://github.com/zalando/connexion/issues/420)
 info:
   title: "QuantumLeap API"
-  version: "0.1.2"
+  version: "0.8.2-dev"      # we'll keep it aligned with QL version
 host: "localhost:8668"  # it'll run in the same container, hence localhost.
-basePath: /v2
 produces:
   - text/plain
   - application/json
@@ -41,7 +40,7 @@ definitions:
       data:
         type: array
         items:
-          $ref: "#/definitions/Entity"
+          $ref: '#/definitions/Entity'
     example:
       subscriptionId: 5947d174793fe6f7eb5e3961
       data:
@@ -83,15 +82,14 @@ definitions:
 
   ValuesArray:
     type: array
-    items:
-      type: number
+    items: {}
     description: "Array of values of the selected attribute, in the same
     corresponding order of the 'index' array. When using aggregation options,
     the format of this remains the same, only the semantics will change. For
     example, if aggrPeriod is day, each value of course may not correspond
     to original measurements but rather the aggregate of measurements in
     each day."
-
+    
   IndexedValues:
     type: object
     properties:
@@ -123,14 +121,14 @@ definitions:
 # PARAMETERS: IN HEADERS
 ################################################################################
 parameters:
-  fiwareService:
+  fiware-Service:
     in: header
     name: fiware-Service
     required: false
     type: string
     description: "The corresponding 'fiware-service' header.
     See http://fiware-orion.readthedocs.io/en/latest/user/multitenancy/index.html#multi-tenancy"
-  fiwareServicePath:
+  fiware-ServicePath:
     in: header
     name: fiware-ServicePath
     required: false
@@ -263,12 +261,14 @@ parameters:
     in: query
     name: lastN
     type: integer
+    minimum: 1
     description: "Optional. Used to request only the last N values that satisfy
     the request conditions."
   limit:
     in: query
     name: limit
     type: integer
+    minimum: 1
     default: 10000
     description: "Optional. Maximum number of results to retrieve in a single
     response."
@@ -276,6 +276,7 @@ parameters:
     in: query
     name: offset
     type: integer
+    minimum: 0
     description: "Optional. Offset to apply to the response results. For
     example, if the query was to return 10 results and you use an offset of
     1, the response will return the last 9 values. Make sure you don't give
@@ -312,11 +313,35 @@ parameters:
     `40 42' 51'',74 0' 21''`.
     Full details can be found in the Geographical Queries section of the specification:
     http://fiware.github.io/specifications/ngsiv2/stable/."
+  dropTable:
+    in: query
+    name: dropTable
+    type: boolean
+    default: false
+    description: "Optional. Drop the table storing an entity type. When deleting
+    by entity type, setting this parameter to true will result in all entity
+    data for the given type being deleted, the entity table will be dropped
+    and the corresponding entry removed from the metadata table. This option
+    should only be used for maintenance after the devices whose data is written
+    to the table are decommissioned and no further writes are possible. In fact,
+    race conditions are possible if entities of that type are POSTed to the
+    notify endpoint while the underlying clean-up procedure is in progress."
 
 ################################################################################
 # PATHS: META
 ################################################################################
 paths:
+
+  /v2/:
+    get:
+      operationId: reporter.api.list_of_api
+      summary: "Returns the List of API's available in QuantumLeap."
+      tags:
+        - meta
+      responses:
+        200:
+          description: "Successful response."
+
   /version:
     get:
       operationId: reporter.version.version
@@ -467,7 +492,7 @@ paths:
 ################################################################################
 # PATHS: INPUT
 ################################################################################
-  /notify:
+  /v2/notify:
     post:
       operationId: reporter.reporter.notify
       summary: "Notify QuantumLeap the arrival of a new NGSI notification."
@@ -477,10 +502,9 @@ paths:
           name: notification
           required: true
           schema:
-            type: object
-            $ref: "#/definitions/Notification"
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+            $ref: '#/definitions/Notification'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       tags:
         - input
       responses:
@@ -491,7 +515,7 @@ paths:
         500:
           description: "Internal server error."
 
-  /subscribe:
+  /v2/subscribe:
     post:
       operationId: reporter.reporter.subscribe
       summary: "Subscribe QL to process Orion notifications of certain type."
@@ -591,8 +615,16 @@ paths:
           description: "Minimal period of time in seconds which must elapse between two
           consecutive notifications. This is the value QL will use for the throttling
           field when creating the subscription. If not specified, it defaults to 1."
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - in: query
+          name: timeIndexAttribute
+          required: false
+          type: string
+          description: "The name of a custom attribute to be used as a time index. On
+          receiving notifications containing this attribute, QL will use its value as
+          a time series index for the entity being notified. If specified, it should
+          refer to an entity attribute whose value is an ISO 8601 timestamp."
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       tags:
         - input
       responses:
@@ -621,7 +653,66 @@ paths:
 ################################################################################
 # PATHS: OUTPUT
 ################################################################################
-  /entities/{entityId}/attrs/{attrName}:
+  /v2/entities:
+    get:
+      operationId: reporter.query_NTNE.query_NTNE
+      summary: "List of all the entityId"
+      description: "For example, query the entities for entityId available in database specific to fiware-Service and fiware-ServicePath."
+      tags:
+        - queries
+      parameters:
+        # In Query...
+        - $ref: '#/parameters/type'
+        - $ref: '#/parameters/fromDate'
+        - $ref: '#/parameters/toDate'
+        - $ref: '#/parameters/limit'
+        - $ref: '#/parameters/offset'
+        # In Header...
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
+      responses:
+        200:
+          description: OK
+          schema:
+            type: object
+            properties:
+              entityId:
+                type: string
+              index:
+                $ref: '#/definitions/IndexArray'
+              type:
+                type: string
+          examples:
+            application/json:
+              [{
+                    "id": "Kitchen1",
+                    "index": [
+                      "2018-01-07T15:44:59"],
+                    "type": "Kitchen"
+              },
+              {
+                    "id": "Kitchen2",
+                    "index": [
+                      "2018-01-07T15:44:59"],
+                    "type": "Kitchen"
+              }]
+        404:
+          description: "Not Found"
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              description:
+                type: string
+          examples:
+            application/json:
+              {
+                "error": "Not Found",
+                "description": "No records were found for such query."
+              }
+
+  /v2/entities/{entityId}/attrs/{attrName}:
     get:
       operationId: reporter.query_1T1E1A.query_1T1E1A
       summary: "History of an attribute of a given entity instance."
@@ -648,36 +739,31 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entityId:
-                    type: string
-                  attrName:
-                    type: string
-                  index:
-                    $ref: '#/definitions/IndexArray'
-                  values:
-                    $ref: '#/definitions/ValuesArray'
+              entityId:
+                type: string
+              attrName:
+                type: string
+              index:
+                $ref: '#/definitions/IndexArray'
+              values:
+                $ref: '#/definitions/ValuesArray'
           examples:
             application/json:
               {
-                "data": {
                     "entityId": "Kitchen1",
                     "attrName": "temperature",
                     "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                     "2018-01-07T15:44:59"],
                     # TODO: in NGSI orion would return the type+metadata of attr
                     "values": [24.1, 25.3, 26.7]
-                  }
               }
         404:
           description: "Not Found"
@@ -695,7 +781,7 @@ paths:
                 "description": "No records were found for such query."
               }
 
-  /entities/{entityId}/attrs/{attrName}/value:
+  /v2/entities/{entityId}/attrs/{attrName}/value:
     get:
       operationId: reporter.query_1T1E1A.query_1T1E1A_value
       summary: "History of an attribute (values only) of a given entity
@@ -722,24 +808,19 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
-            type: object
-            properties:
-              data:
-                $ref: '#/definitions/IndexedValues'
+            $ref: '#/definitions/IndexedValues'
           examples:
             application/json:
               {
-                "data": {
                     "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                     "2018-01-07T15:44:59"],
                     "values": [24.1, 25.3, 26.7]
-                  }
               }
         404:
           description: "Not Found"
@@ -757,7 +838,7 @@ paths:
                 "description": "No records were found for such query."
               }
 
-  /entities/{entityId}:
+  /v2/entities/{entityId}:
     get:
       operationId: reporter.query_1T1ENA.query_1T1ENA
       summary: "History of N attributes of a given entity instance."
@@ -783,29 +864,25 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entityId:
-                    type: string
-                  index:
-                    $ref: '#/definitions/IndexArray'
-                  attributes:
-                    type: array
-                    items:
-                      $ref: '#/definitions/AttributeValues'
+              entityId:
+                type: string
+              index:
+                $ref: '#/definitions/IndexArray'
+              attributes:
+                type: array
+                items:
+                  $ref: '#/definitions/AttributeValues'
           examples:
             application/json:
               {
-                "data": {
                   "entityId": "Kitchen1",
                   "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                             "2018-01-07T15:44:59"],
@@ -819,7 +896,6 @@ paths:
                       "values": [1.01, 0.9, 1.02]
                     }
                   ]
-                }
               }
         404:
           description: "Not Found"
@@ -851,8 +927,8 @@ paths:
         - $ref: '#/parameters/fromDate'
         - $ref: '#/parameters/toDate'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         204:
           description: "Records successfully deleted."
@@ -874,7 +950,7 @@ paths:
                 "description": "No records were found for such query."
               }
 
-  /entities/{entityId}/value:
+  /v2/entities/{entityId}/value:
     get:
       operationId: reporter.query_1T1ENA.query_1T1ENA_value
       summary: "History of N attributes (values only) of a given entity
@@ -902,27 +978,23 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  index:
-                    $ref: '#/definitions/IndexArray'
-                  values:
-                    type: array
-                    items:
-                      $ref: '#/definitions/AttributeValues'
+              index:
+                $ref: '#/definitions/IndexArray'
+              values:
+                type: array
+                items:
+                  $ref: '#/definitions/AttributeValues'
           examples:
             application/json:
               {
-                "data": {
                   "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                             "2018-01-07T15:44:59"],
                   "values": [
@@ -935,7 +1007,6 @@ paths:
                       "values": [1.01, 0.9, 1.02]
                     }
                   ]
-                }
               }
         404:
           description: "Not Found"
@@ -954,7 +1025,7 @@ paths:
               }
 
 
-  /types/{entityType}/attrs/{attrName}:
+  /v2/types/{entityType}/attrs/{attrName}:
     get:
       operationId: reporter.query_1TNE1A.query_1TNE1A
       summary: "History of an attribute of N entities of the same type."
@@ -984,30 +1055,26 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entityType:
-                    type: string
-                  attrName:
-                    type: string
-                  entities:
-                    type: array
-                    items:
-                      $ref: '#/definitions/EntityIndexedValues'
+              entityType:
+                type: string
+              attrName:
+                type: string
+              entities:
+                type: array
+                items:
+                  $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "entityType": "Room",
                   "attrName": "temperature",
                   "entities": [
@@ -1024,11 +1091,10 @@ paths:
                       "values": [21.01, 20.9, 21.02]
                     }
                   ]
-                }
               }
 
 
-  /types/{entityType}/attrs/{attrName}/value:
+  /v2/types/{entityType}/attrs/{attrName}/value:
     get:
       operationId: reporter.query_1TNE1A.query_1TNE1A_value
       summary: "History of an attribute (values only) of N entities of the
@@ -1056,26 +1122,22 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entities:
-                    type: array
-                    items:
-                      $ref: '#/definitions/EntityIndexedValues'
+              entities:
+                type: array
+                items:
+                  $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "values": [
                     {
                       "entityId": "Kitchen1",
@@ -1090,14 +1152,13 @@ paths:
                       "values": [21.01, 20.9, 21.02]
                     }
                   ]
-                }
               }
 
 
-  /types/{entityType}:
+  /v2/types/{entityType}:
     get:
-      operationId: reporter.reporter.query_1TNENA
-      summary: "(To Be Implemented) History of N attributes of N entities of
+      operationId: reporter.query_1TNENA.query_1TNENA
+      summary: "History of N attributes of N entities of
       the same type."
       description: "For example, query the average pressure, temperature and
       humidity of this month in all the weather stations."
@@ -1122,39 +1183,33 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
-        501:
-          description: "Not implemented!"
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entityType:
-                    type: string
-                  entities:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        entityId:
-                          type: string
-                        index:
-                          $ref: '#/definitions/IndexArray'
-                        attributes:
-                          type: array
-                          items:
-                            $ref: '#/definitions/AttributeValues'
+              entityType:
+                type: string
+              entities:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    entityId:
+                      type: string
+                    index:
+                      $ref: '#/definitions/IndexArray'
+                    attributes:
+                      type: array
+                      items:
+                        $ref: '#/definitions/AttributeValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "entityType": "Room",
                   "entities": [
                     {
@@ -1189,7 +1244,6 @@ paths:
                       ]
                     }
                   ]
-                }
               }
     delete:
       operationId: reporter.delete.delete_entities
@@ -1204,9 +1258,10 @@ paths:
         # In Query...
         - $ref: '#/parameters/fromDate'
         - $ref: '#/parameters/toDate'
+        - $ref: '#/parameters/dropTable'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         204:
           description: "Records successfully deleted."
@@ -1214,10 +1269,10 @@ paths:
         # Shall we return number of deleted records?
 
 
-  /types/{entityType}/value:
+  /v2/types/{entityType}/value:
     get:
-      operationId: reporter.reporter.query_1TNENA_value
-      summary: "(To Be Implemented) History of N attributes (values only) of N
+      operationId: reporter.query_1TNENA.query_1TNENA_value
+      summary: "History of N attributes (values only) of N
       entities of the same type."
       description: "For example, query the average pressure, temperature and
       humidity (values only, no metadata) of this month in all the weather
@@ -1243,39 +1298,33 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
-        501:
-          description: "Not implemented!"
         200:
           description: OK
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  entityType:
-                    type: string
-                  entities:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        entityId:
-                          type: string
-                        index:
-                          $ref: '#/definitions/IndexArray'
-                        attributes:
-                          type: array
-                          items:
-                            $ref: '#/definitions/AttributeValues'
+              entityType:
+                type: string
+              entities:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    entityId:
+                      type: string
+                    index:
+                      $ref: '#/definitions/IndexArray'
+                    attributes:
+                      type: array
+                      items:
+                        $ref: '#/definitions/AttributeValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "values": [
                     {
                       "entityId": "Room1",
@@ -1309,14 +1358,13 @@ paths:
                       ]
                     }
                   ]
-                }
               }
 
 
-  /attrs/{attrName}:
+  /v2/attrs/{attrName}:
     get:
-      operationId: reporter.reporter.query_NTNE1A
-      summary: "(To Be Implemented) History of an attribute of N entities of N
+      operationId: reporter.query_NTNE1A.query_NTNE1A
+      summary: "History of an attribute of N entities of N
       types."
       description: "For example, query the average temperature of this month
       in all the devices capable of measuring temperature. In this case, you
@@ -1338,9 +1386,12 @@ paths:
         - $ref: '#/parameters/lastN'
         - $ref: '#/parameters/limit'
         - $ref: '#/parameters/offset'
+        - $ref: '#/parameters/georel'
+        - $ref: '#/parameters/geometry'
+        - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         501:
           description: "Not implemented!"
@@ -1349,27 +1400,23 @@ paths:
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  attrName:
-                    type: string
-                  types:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        entityType:
-                          type: string
-                        entities:
-                          type: array
-                          items:
-                            $ref: '#/definitions/EntityIndexedValues'
+              attrName:
+                type: string
+              types:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    entityType:
+                      type: string
+                    entities:
+                      type: array
+                      items:
+                        $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "attrName": "temperature",
                   "types": [
                     {
@@ -1411,13 +1458,12 @@ paths:
                       ]
                     }
                   ]
-                }
               }
 
-  /attrs/{attrName}/value:
+  /v2/attrs/{attrName}/value:
     get:
-      operationId: reporter.reporter.query_NTNE1A_value
-      summary: "(To Be Implemented) History of an attribute (values only) of N
+      operationId: reporter.query_NTNE1A.query_NTNE1A_value
+      summary: "History of an attribute (values only) of N
       entities of N types."
       description: "For example, query the average temperature (values only, no
       metadata) of this month in all the devices capable of measuring
@@ -1444,8 +1490,8 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         501:
           description: "Not implemented!"
@@ -1454,27 +1500,23 @@ paths:
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  attrName:
-                    type: string
-                  types:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        entityType:
-                          type: string
-                        entities:
-                          type: array
-                          items:
-                            $ref: '#/definitions/EntityIndexedValues'
+              attrName:
+                type: string
+              types:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    entityType:
+                      type: string
+                    entities:
+                      type: array
+                      items:
+                        $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "values": [
                     {
                       "entityType": "Room",
@@ -1515,13 +1557,12 @@ paths:
                       ]
                     }
                   ]
-                }
               }
 
-  /attrs:
+  /v2/attrs:
     get:
-      operationId: reporter.reporter.query_NTNENA
-      summary: "(To Be Implemented) History of N attributes of N entities of N
+      operationId: reporter.query_NTNENA.query_NTNENA
+      summary: "History of N attributes of N entities of N
       types."
       description: "This is sort of a query all. The response will likely not
       fit into a single response so an efficient paging mechanism and sensible
@@ -1546,8 +1587,8 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         501:
           description: "Not implemented!"
@@ -1556,32 +1597,28 @@ paths:
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  attrs:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        attrName:
-                          type: string
-                        types:
-                          type: array
-                          items:
-                            type: object
-                            properties:
-                              entityType:
-                                type: string
-                              entities:
-                                type: array
-                                items:
-                                  $ref: '#/definitions/EntityIndexedValues'
+              attrs:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    attrName:
+                      type: string
+                    types:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          entityType:
+                            type: string
+                          entities:
+                            type: array
+                            items:
+                              $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "attrs:": [
                     {
                       "attrName": "temperature",
@@ -1627,14 +1664,13 @@ paths:
                       ]
                     }
                   ]
-                }
               }
 
 
-  /attrs/value:
+  /v2/attrs/value:
     get:
-      operationId: reporter.reporter.query_NTNENA_value
-      summary: "(To Be Implemented) History of N attributes (values only) of N
+      operationId: reporter.query_NTNENA.query_NTNENA_value
+      summary: "History of N attributes (values only) of N
       entities of N types."
       description: "This is sort of a query all. The response will likely not
       fit into a single response so an efficient paging mechanism and sensible
@@ -1659,8 +1695,8 @@ paths:
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
         # In Header...
-        - $ref: '#/parameters/fiwareService'
-        - $ref: '#/parameters/fiwareServicePath'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
       responses:
         501:
           description: "Not implemented!"
@@ -1669,32 +1705,28 @@ paths:
           schema:
             type: object
             properties:
-              data:
-                type: object
-                properties:
-                  values:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        attrName:
-                          type: string
-                        types:
-                          type: array
-                          items:
-                            type: object
-                            properties:
-                              entityType:
-                                type: string
-                              entities:
-                                type: array
-                                items:
-                                  $ref: '#/definitions/EntityIndexedValues'
+              values:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    attrName:
+                      type: string
+                    types:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          entityType:
+                            type: string
+                          entities:
+                            type: array
+                            items:
+                              $ref: '#/definitions/EntityIndexedValues'
           examples:
             # TODO: Maybe for this 'query all' we cloud keep a per-type index.
             application/json:
               {
-                "data": {
                   "values:": [
                     {
                       "attrName": "temperature",
@@ -1740,5 +1772,4 @@ paths:
                       ]
                     }
                   ]
-                }
               }

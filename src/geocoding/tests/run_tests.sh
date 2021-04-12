@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 
+docker-compose pull redis
+
 docker-compose up -d
 sleep 8
 
-docker run -ti --rm --network tests_geocodingtests quantumleap pytest geocoding/tests
+cd ../../../
+pytest src/geocoding/ --cov-report= --cov-config=.coveragerc --cov-append --cov=src/ \
+  --junitxml=test-results/junit-geocoding.xml
 r=$?
+cd -
 
 docker-compose down -v
 exit $r

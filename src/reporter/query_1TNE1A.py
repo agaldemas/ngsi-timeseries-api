@@ -1,9 +1,10 @@
-from exceptions.exceptions import AmbiguousNGSIIdError
+from exceptions.exceptions import NGSIUsageError, InvalidParameterValue
 from flask import request
 from reporter.reporter import _validate_query_params
-from translators.crate import CrateTranslatorInstance, CrateTranslator
+from translators.factory import translator_for
 import logging
 from .geo_query_handler import handle_geo_query
+from utils.jsondict import lookup_string_match
 
 
 def query_1TNE1A(attr_name,   # In Path
@@ -45,7 +46,7 @@ def query_1TNE1A(attr_name,   # In Path
     if id_:
         entity_ids = [s.strip() for s in id_.split(',') if s]
     try:
-        with CrateTranslatorInstance() as trans:
+        with translator_for(fiware_s) as trans:
             entities = trans.query(attr_names=[attr_name],
                                    entity_type=entity_type,
                                    entity_ids=entity_ids,
@@ -60,16 +61,26 @@ def query_1TNE1A(attr_name,   # In Path
                                    fiware_service=fiware_s,
                                    fiware_servicepath=fiware_sp,
                                    geo_query=geo_query)
-    except AmbiguousNGSIIdError as e:
+    except NGSIUsageError as e:
+        msg = "Bad Request Error: {}".format(e)
+        logging.getLogger(__name__).error(msg, exc_info=True)
         return {
-            "error": "AmbiguousNGSIIdError",
+            "error": "{}".format(type(e)),
             "description": str(e)
-        }, 409
+        }, 400
+
+    except InvalidParameterValue as e:
+        msg = "Bad Request Error: {}".format(e)
+        logging.getLogger(__name__).error(msg, exc_info=True)
+        return {
+            "error": "{}".format(type(e)),
+            "description": str(e)
+        }, 422
 
     except Exception as e:
         # Temp workaround to debug test_not_found
         msg = "Something went wrong with QL. Error: {}".format(e)
-        logging.getLogger().error(msg, exc_info=True)
+        logging.getLogger(__name__).error(msg, exc_info=True)
         return msg, 500
 
     if entities:
@@ -81,12 +92,14 @@ def query_1TNE1A(attr_name,   # In Path
                                 aggr_period,
                                 from_date,
                                 to_date,)
+        logging.getLogger(__name__).info("Query processed successfully")
         return res
 
     r = {
         "error": "Not Found",
         "description": "No records were found for such query."
     }
+    logging.getLogger(__name__).info("No value found for query")
     return r, 404
 
 
@@ -94,7 +107,8 @@ def _prepare_response(entities, attr_name, entity_type, entity_ids,
                       aggr_method, aggr_period, from_date, to_date):
     values = {}
     for e in entities:
-        values[e['id']] = e[attr_name]['values']
+        matched_attr = lookup_string_match(e, attr_name)
+        values[e['id']] = matched_attr['values'] if matched_attr else []
 
     if aggr_method and not aggr_period:
         # Use fromDate / toDate
@@ -132,20 +146,18 @@ def _prepare_response(entities, attr_name, entity_type, entity_ids,
         entries.append(i)
 
     res = {
-        'data': {
-            'entityType': entity_type,
-            'attrName': attr_name,
-            'entities': entries,
-        }
+        'entityType': entity_type,
+        'attrName': attr_name,
+        'entities': entries
     }
     return res
 
 
 def query_1TNE1A_value(*args, **kwargs):
     res = query_1TNE1A(*args, **kwargs)
-    if isinstance(res, dict) and 'data' in res:
-        res['data'].pop('entityType')
-        res['data'].pop('attrName')
-        res['data']['values'] = res['data']['entities']
-        res['data'].pop('entities')
+    if isinstance(res, dict):
+        res.pop('entityType', None)
+        res.pop('attrName', None)
+        res['values'] = res['entities']
+        res.pop('entities', None)
     return res

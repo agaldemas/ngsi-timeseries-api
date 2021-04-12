@@ -10,7 +10,7 @@ ORION_PORT = os.environ.get('ORION_PORT', '1026')
 
 # Internal
 QL_URL = 'http://{}:{}'.format(QL_HOST, QL_PORT)
-NOTIFY_URL = notify_url = '{}/notify'.format(QL_URL)
+NOTIFY_URL = notify_url = '{}/v2/notify'.format(QL_URL)
 
 
 def subscribe(entity_type):
@@ -18,22 +18,22 @@ def subscribe(entity_type):
         "description": "Test subscription",
         "subject": {
             "entities": [
-              {
-                "idPattern": ".*",
-                "type": entity_type
-              }
+                {
+                    "idPattern": ".*",
+                    "type": entity_type
+                }
             ],
             "condition": {
-              "attrs": [
-                "temperature",
-                "pressure",
-                "humidity",
-              ]
+                "attrs": [
+                    "temperature",
+                    "pressure",
+                    "humidity",
+                ]
             }
-          },
+        },
         "notification": {
             "http": {
-              "url": NOTIFY_URL
+                "url": NOTIFY_URL
             },
             "attrs": [
                 "temperature",

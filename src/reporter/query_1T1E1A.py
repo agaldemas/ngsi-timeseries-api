@@ -1,9 +1,10 @@
-from exceptions.exceptions import AmbiguousNGSIIdError
+from exceptions.exceptions import NGSIUsageError
 from flask import request
 from reporter.reporter import _validate_query_params
-from translators.crate import CrateTranslatorInstance, CrateTranslator
+from translators.factory import translator_for
 import logging
 from .geo_query_handler import handle_geo_query
+from utils.jsondict import lookup_string_match
 
 
 def query_1T1E1A(attr_name,   # In Path
@@ -38,7 +39,7 @@ def query_1T1E1A(attr_name,   # In Path
 
     entities = None
     try:
-        with CrateTranslatorInstance() as trans:
+        with translator_for(fiware_s) as trans:
             entities = trans.query(attr_names=[attr_name],
                                    entity_type=type_,
                                    entity_id=entity_id,
@@ -52,16 +53,18 @@ def query_1T1E1A(attr_name,   # In Path
                                    fiware_service=fiware_s,
                                    fiware_servicepath=fiware_sp,
                                    geo_query=geo_query)
-    except AmbiguousNGSIIdError as e:
+    except NGSIUsageError as e:
+        msg = "Bad Request Error: {}".format(e)
+        logging.getLogger(__name__).error(msg, exc_info=True)
         return {
-            "error": "AmbiguousNGSIIdError",
+            "error": "{}".format(type(e)),
             "description": str(e)
-        }, 409
+        }, 400
 
     except Exception as e:
         # Temp workaround to debug test_not_found
         msg = "Something went wrong with QL. Error: {}".format(e)
-        logging.getLogger().error(msg, exc_info=True)
+        logging.getLogger(__name__).error(msg, exc_info=True)
         return msg, 500
 
     if entities:
@@ -70,26 +73,27 @@ def query_1T1E1A(attr_name,   # In Path
             warnings.warn("Not expecting more than one result for a 1T1E1A.")
 
         index = [] if aggr_method and not aggr_period else entities[0]['index']
+        matched_attr = lookup_string_match(entities[0], attr_name)
         res = {
-            'data': {
-                'entityId': entities[0]['id'],
-                'attrName': attr_name,
-                'index': index,
-                'values': entities[0][attr_name]['values']
-            }
+            'entityId': entities[0]['id'],
+            'attrName': attr_name,
+            'index': index,
+            'values': matched_attr['values'] if matched_attr else []
         }
+        logging.getLogger(__name__).info("Query processed successfully")
         return res
 
     r = {
         "error": "Not Found",
         "description": "No records were found for such query."
     }
+    logging.getLogger(__name__).info("No value found for query")
     return r, 404
 
 
 def query_1T1E1A_value(*args, **kwargs):
     res = query_1T1E1A(*args, **kwargs)
-    if isinstance(res, dict) and 'data' in res:
-        res['data'].pop('entityId')
-        res['data'].pop('attrName')
+    if isinstance(res, dict):
+        res.pop('entityId', None)
+        res.pop('attrName', None)
     return res

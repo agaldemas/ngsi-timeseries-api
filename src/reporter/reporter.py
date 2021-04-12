@@ -26,31 +26,32 @@ attributes.
 interest and make QL actually perform the corresponding subscription to orion.
 I.e, QL must be told where orion is.
 """
-from datetime import datetime
-from flask import request
-from geocoding.geocache import GeoCodingCache
+
+from flask import has_request_context, request
+from geocoding import geocoding
+from geocoding.factory import get_geo_cache, is_geo_coding_available
 from requests import RequestException
-from translators.crate import CrateTranslator, CrateTranslatorInstance, \
-    NGSI_TO_CRATE, NGSI_TEXT, NGSI_DATETIME, NGSI_ISO8601
-from utils.common import iter_entity_attrs
+from translators.sql_translator import SQLTranslator
+from translators.factory import translator_for
+from utils.common import iter_entity_attrs, TIME_INDEX_NAME
 import json
 import logging
-import os
 import requests
 from reporter.subscription_builder import build_subscription
-from geocoding.location import normalize_location
+from reporter.timex import select_time_index_value_as_iso, \
+    TIME_INDEX_HEADER_NAME
+from geocoding.location import normalize_location, LOCATION_ATTR_NAME
+from exceptions.exceptions import AmbiguousNGSIIdError, UnsupportedOption, \
+    NGSIUsageError, InvalidParameterValue, InvalidHeaderValue
 
 
 def log():
-    logging.basicConfig(level=logging.WARNING)
-    return logging.getLogger(__name__)
+    logger = logging.getLogger(__name__)
+    return logger
 
 
 def is_text(attr_type):
-    return attr_type is NGSI_TEXT or attr_type not in NGSI_TO_CRATE
-    # TODO: same logic in two different places!
-    # The above kinda reproduces the tests done by the translator, we should
-    # factor this logic out and keep it in just one place!
+    return SQLTranslator.is_text(attr_type)
 
 
 def has_value(entity, attr_name):
@@ -94,50 +95,46 @@ def _validate_payload(payload):
     # (i.e, the changed value)
     attrs = list(iter_entity_attrs(payload))
     if len(attrs) == 0:
-        log().warning("Received notification without attributes " +
-                      "other than 'type' and 'id'")
+        log().warning("Received notification containing an entity update "
+                      "without attributes other than 'type' and 'id'")
 
     # Attributes should have a value and the modification time
     for attr in attrs:
         if not has_value(payload, attr):
             payload[attr].update({'value': None})
             log().warning(
-                'Payload is missing value for attribute {}'.format(attr))
+                'An entity update is missing value '
+                'for attribute {}'.format(attr))
 
 
-def _get_time_index(payload):
-    """
-    :param payload:
-        The received json data in the notification.
+def _filter_empty_entities(payload):
+    log().debug('Received payload')
+    attrs = list(iter_entity_attrs(payload))
+    empty = False
+    attrs.remove('time_index')
+    for j in attrs:
+        value = payload[j]['value']
+        if isinstance(value, int) and value is not None:
+            empty = True
+        elif value:
+            empty = True
+    if empty:
+        return payload
+    else:
+        return None
 
-    :return: str
-        The notification time index. E.g: '2017-06-29T14:47:50.844'
 
-    The strategy for now is simple. Received notifications are expected to have
-    the dateModified field
-    (http://docs.orioncontextbroker.apiary.io/#introduction/specification/virtual-attributes)
-    If the notification lacks this attribute, we try using the "latest" of the
-    modification times of any of the attributes in the notification. If there
-    isn't any, the notification received time will be assumed.
+def _filter_no_type_no_value_entities(payload):
+    attrs = list(iter_entity_attrs(payload))
+    attrs.remove('time_index')
+    for i in attrs:
+        attr = payload.get(i, {})
+        attr_value = attr.get('value', None)
+        attr_type = attr.get('type', None)
+        if not attr_type and not attr_value:
+            del payload[i]
 
-    In future, this could be enhanced with customs notifications where user
-    specifies which attribute is to be used as "time index".
-    """
-    # log().warn('>>>>>>>>>>>>>>>>>> in _get_time_index')
-    if 'dateModified' in payload:
-        return payload['dateModified']['value']
-
-    # Orion did not include dateModified at the entity level.
-    # Let's use the newest of the changes in any of the attributes.
-    dates = set([])
-    for attr in iter_entity_attrs(payload):
-        if 'dateModified' in payload[attr].get('metadata', {}):
-            dates.add(payload[attr]['metadata']['dateModified']['value'])
-    if dates:
-        return sorted(dates)[-1]
-
-    # Finally, assume current timestamp as dateModified
-    return datetime.now().isoformat()
+    return payload
 
 
 def notify():
@@ -150,26 +147,29 @@ def notify():
                'content.', 400
 
     payload = request.json['data']
-    if len(payload) > 1:
-        return 'Multiple data elements in notifications not supported yet', 400
-    payload = payload[0]
 
-    log().info('Received payload: {}'.format(payload))
+    # preprocess and validate each entity update
+    for entity in payload:
+        # Validate entity update
+        error = _validate_payload(entity)
+        if error:
+            # TODO in this way we return error for even if only one entity
+            #  is wrong
+            return error, 400
+        # Add TIME_INDEX attribute
+        custom_index = request.headers.get(TIME_INDEX_HEADER_NAME, None)
+        entity[TIME_INDEX_NAME] = \
+            select_time_index_value_as_iso(custom_index, entity)
+        # Add GEO-DATE if enabled
+        if not entity.get(LOCATION_ATTR_NAME, None):
+            add_geodata(entity)
+        # Always normalize location if there's one
+        normalize_location(entity)
 
-    # Validate notification
-    error = _validate_payload(payload)
-    if error:
-        return error, 400
-
-    # Add TIME_INDEX attribute
-    payload[CrateTranslator.TIME_INDEX_NAME] = _get_time_index(payload)
-
-    # Add GEO-DATE if enabled
-    add_geodata(payload)
-
-    # Always normalize location if there's one
-    normalize_location(payload)
-
+    # Get FIWARE CORRELATOR - if any
+    fiware_c = request.headers.get('fiware_correlator', None)
+    # Get Remote address
+    remote_addr = request.remote_addr
     # Define FIWARE tenant
     fiware_s = request.headers.get('fiware-service', None)
     # It seems orion always sends a 'Fiware-Servicepath' header with value '/'
@@ -180,76 +180,38 @@ def notify():
         fiware_sp = request.headers.get('fiware-servicepath', None)
     else:
         fiware_sp = None
-
+    res_entity = []
+    e = None
+    for entity in payload:
+        # Validate entity update
+        e = _filter_empty_entities(entity)
+        if e is not None:
+            e_new = _filter_no_type_no_value_entities(e)
+            res_entity.append(e_new)
+    payload = res_entity
+    entity_id = [i["id"] for i in payload]
     # Send valid entities to translator
-    with CrateTranslatorInstance() as trans:
-        trans.insert([payload], fiware_s, fiware_sp)
-
-    msg = 'Notification successfully processed'
+    try:
+        with translator_for(fiware_s) as trans:
+            trans.insert(payload, fiware_s, fiware_sp)
+    except Exception as e:
+        msg = "Notification not processed or not updated: {}".format(e)
+        log().error(msg, exc_info=True)
+        error_code = 500
+        if e.__class__ == InvalidHeaderValue or \
+                e.__class__ == InvalidParameterValue or \
+                e.__class__ == NGSIUsageError:
+            error_code = 400
+        return msg, error_code
+    msg = "Notification successfully processed"
     log().info(msg)
     return msg
 
 
 def add_geodata(entity):
-    # TODO: Move this setting to configuration (See GH issue #10)
-    use_geocoding = os.environ.get('USE_GEOCODING', False)
-    redis_host = os.environ.get('REDIS_HOST', None)
-
-    # No cache -> no geocoding by default
-    if use_geocoding and redis_host:
-        redis_port = os.environ.get('REDIS_PORT', 6379)
-        cache = GeoCodingCache(redis_host, redis_port)
-
-        from geocoding import geocoding
+    if is_geo_coding_available():
+        cache = get_geo_cache()
         geocoding.add_location(entity, cache=cache)
-
-
-def query_1TNENA():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
-
-
-def query_1TNENA_value():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
-
-
-def query_NTNE1A():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
-
-
-def query_NTNE1A_value():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
-
-
-def query_NTNENA():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
-
-
-def query_NTNENA_value():
-    r = {
-        "error": "Not Implemented",
-        "description": "This API method is not yet implemented."
-    }
-    return r, 501
 
 
 def config():
@@ -268,8 +230,10 @@ def subscribe(orion_url,
               attributes=None,
               observed_attributes=None,
               notified_attributes=None,
-              throttling=None):
+              throttling=None,
+              time_index_attribute=None):
     # Validate Orion
+    log().warning("This API is deprecated, it will be removed in version 0.9")
     try:
         r = requests.get(orion_url)
     except RequestException:
@@ -277,8 +241,7 @@ def subscribe(orion_url,
     if r is None or not r.ok:
         msg = {
             "error": "Bad Request",
-            "description": "Orion is not reachable by QuantumLeap at {}"
-            .format(orion_url)
+            "description": "Orion is not reachable at {}".format(orion_url)
         }
         return msg, 400
 
@@ -287,7 +250,7 @@ def subscribe(orion_url,
         quantumleap_url,
         entity_type, entity_id, id_pattern,
         attributes, observed_attributes, notified_attributes,
-        throttling)
+        throttling, time_index_attribute)
 
     # Send subscription
     endpoint = '{}/subscriptions'.format(orion_url)
@@ -306,7 +269,9 @@ def subscribe(orion_url,
     if not r.ok:
         log().debug("subscribing to {} with headers: {} and data: {}")
 
-    return r.text, r.status_code
+    msg = r.text + \
+        " - This API is deprecated, it will be removed in version 0.9"
+    return msg, r.status_code
 
 
 def _validate_query_params(attr_names, aggr_period, aggr_method,

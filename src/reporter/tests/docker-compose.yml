@@ -2,45 +2,31 @@ version: '3'
 
 services:
 
-  orion:
-    image: fiware/orion:${ORION_VERSION}
+  timescale:
+    image: timescale/timescaledb-postgis:${TIMESCALE_VERSION}
     ports:
-      - "1026:1026"
-    command: -logLevel DEBUG -dbhost mongo
-    depends_on:
-      - mongo
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://0.0.0.0:1026/version"]
-      interval: 1m
-      timeout: 10s
-      retries: 3
+      - "5432:5432"
     networks:
-        - reportertests
-
-  mongo:
-    image: mongo:${MONGO_VERSION}
-    ports:
-      - "27017:27017"
-    networks:
-        - reportertests
-
-  quantumleap:
-    build: ../../../
-    image: quantumleap
-    ports:
-      - "8668:8668"
-    depends_on:
-      - orion
-      - crate
-    networks:
-        - reportertests
+      - reportertests
     environment:
-      - USE_GEOCODING=True
-      - REDIS_HOST=redis
+      - POSTGRES_PASSWORD=*
+
+  quantumleap-db-setup:
+    build: ../../../timescale-container/
+    image: quantumleap-db-setup
+    depends_on:
+      - timescale
+    networks:
+      - reportertests
+    environment:
+      - QL_DB_PASS=*
+      - QL_DB_INIT_DIR=/ql-db-init
+      - PG_HOST=timescale
+      - PG_PASS=*
 
   crate:
     image: crate:${CRATE_VERSION}
-    command: crate -Clicense.enterprise=false -Cauth.host_based.enabled=false
+    command: crate -Cauth.host_based.enabled=false
       -Ccluster.name=democluster -Chttp.cors.enabled=true -Chttp.cors.allow-origin="*"
     ports:
       # Admin UI
