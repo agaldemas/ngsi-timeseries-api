@@ -326,6 +326,14 @@ parameters:
     to the table are decommissioned and no further writes are possible. In fact,
     race conditions are possible if entities of that type are POSTed to the
     notify endpoint while the underlying clean-up procedure is in progress."
+format:
+    in: query
+    name: format
+    type: string
+    default: array
+    description: "Optional. give this parameter with value 'array', 
+    in order to get an array of entities, instead of series by attributes"
+
 
 ################################################################################
 # PATHS: META
