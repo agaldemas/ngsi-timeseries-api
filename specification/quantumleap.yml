@@ -675,6 +675,7 @@ paths:
         - $ref: '#/parameters/toDate'
         - $ref: '#/parameters/limit'
         - $ref: '#/parameters/offset'
+        - $ref: '#/parameters/format'
         # In Header...
         - $ref: '#/parameters/fiware-Service'
         - $ref: '#/parameters/fiware-ServicePath'
@@ -871,6 +872,7 @@ paths:
         - $ref: '#/parameters/georel'
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
+        - $ref: '#/parameters/format'
         # In Header...
         - $ref: '#/parameters/fiware-Service'
         - $ref: '#/parameters/fiware-ServicePath'
