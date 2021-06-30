@@ -326,7 +326,7 @@ parameters:
     to the table are decommissioned and no further writes are possible. In fact,
     race conditions are possible if entities of that type are POSTed to the
     notify endpoint while the underlying clean-up procedure is in progress."
-format:
+  format:
     in: query
     name: format
     type: string
