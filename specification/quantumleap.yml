@@ -115,6 +115,37 @@ definitions:
         $ref: '#/definitions/IndexArray'
       values:
         $ref: '#/definitions/ValuesArray'
+  
+ListEntitiesResponse:
+  title: List Entities response
+  example:
+    type: Room
+    id: DC_S1-D41
+    temperature:
+      value: 35.6
+      type: Number
+    dateObserved: 
+      type: DateTime
+      value: '2015-06-04T07:20:27.378Z'
+  type: object
+  properties:
+    type:
+      description: ''
+      example: Room
+      type: string
+    id:
+      description: ''
+      example: DC_S1-D41
+      type: string
+    dateObserved:
+      description: ''
+      example: '2015-06-04T07:20:27.378Z'
+       type: DateTime
+  required:
+    - type
+    - id
+    - dateObserved
+  
 
 
 ################################################################################
@@ -676,6 +707,67 @@ paths:
         - $ref: '#/parameters/limit'
         - $ref: '#/parameters/offset'
         - $ref: '#/parameters/format'
+        # In Header...
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
+      responses:
+        200:
+          description: OK
+          schema:
+            type: object
+            properties:
+              entityId:
+                type: string
+              index:
+                $ref: '#/definitions/IndexArray'
+              type:
+                type: string
+          examples:
+            application/json:
+              [{
+                    "id": "Kitchen1",
+                    "index": [
+                      "2018-01-07T15:44:59"],
+                    "type": "Kitchen"
+              },
+              {
+                    "id": "Kitchen2",
+                    "index": [
+                      "2018-01-07T15:44:59"],
+                    "type": "Kitchen"
+              }]
+        404:
+          description: "Not Found"
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              description:
+                type: string
+          examples:
+            application/json:
+              {
+                "error": "Not Found",
+                "description": "No records were found for such query."
+              }
+# new operation to get entities as an array
+  /v2/entitiesArray:
+    get:
+      operationId: reporter.query_array.query_array
+      summary: "List of entities history as an array"
+      description: "For example, query the entities available in database specific to fiware-Service and fiware-ServicePath."
+      tags:
+        - queries
+      parameters:
+        # In Query...
+        - $ref: '#/parameters/type'
+        - $ref: '#/parameters/fromDate'
+        - $ref: '#/parameters/toDate'
+        - $ref: '#/parameters/limit'
+        - $ref: '#/parameters/offset'
+        - $ref: '#/parameters/format'
+        - $ref: '#/parameters/idPattern
         # In Header...
         - $ref: '#/parameters/fiware-Service'
         - $ref: '#/parameters/fiware-ServicePath'
