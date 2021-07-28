@@ -1783,3 +1783,135 @@ paths:
                     }
                   ]
               }
+
+  /v2/entitiesArray2/{entityType}:
+    get:
+      operationId: reporter.query_entities_array.query_entities_array
+      summary: "History of N attributes of N entities of
+      the same type."
+      description: "For example, query the average pressure, temperature and
+      humidity of this month in all the weather stations."
+      tags:
+        - queries
+      parameters:
+        # In Path...
+        - $ref: '#/parameters/entityTypeInPath'
+        # In Query...
+        - $ref: '#/parameters/id'
+        - $ref: '#/parameters/attrs'
+        - $ref: '#/parameters/aggrMethod'
+        - $ref: '#/parameters/aggrPeriod'
+        - $ref: '#/parameters/aggrScope'
+        - $ref: '#/parameters/options'
+        - $ref: '#/parameters/fromDate'
+        - $ref: '#/parameters/toDate'
+        - $ref: '#/parameters/lastN'
+        - $ref: '#/parameters/limit'
+        - $ref: '#/parameters/offset'
+        - $ref: '#/parameters/georel'
+        - $ref: '#/parameters/geometry'
+        - $ref: '#/parameters/coords'
+        # In Header...
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
+      responses:
+        200:
+          description: OK
+          schema:
+            type: object
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+              attributes:
+                type: array
+                items:
+                  $ref: '#/definitions/AttributeValues'
+          examples:
+            # TODO: Maybe for this 'query all' we cloud keep a per-type index.
+            application/json:
+              [
+                {
+                    "id": "TrafficFlowObserved:06088AU0025_001_1",
+                    "type": "TrafficFlowObserved",
+                    "name": {
+                        "type": "Text",
+                        "value": "PHILIPPE.COMPTAGE.SORTIE.SUD.TAUX.06088AU0025_001_1",
+                    },
+                    "dateModified": {
+                        "type": "DateTime",
+                        "value": "2021-04-05T19:36:41.00Z"
+                    },
+                    "dateObserved": {
+                        "type": "DateTime",
+                        "value": "2021-04-05T19:35:33.00Z"
+                    },
+                    "address": {
+                        "type": "PostalAddress",
+                        "value": {
+                            "streetAddress": "BRETELLE SORTIE SAINT PHILIPPE VOIE MATHIS CHAUSSEE SUD",
+                            "postalCode": "",
+                            "postOfficeBoxNumber": "",
+                            "addressLocality": "NICE",
+                            "addressRegion": "",
+                            "addressCountry": ""
+                        }
+                    },
+                    "occupancy": {
+                        "type": "Number",
+                        "value": -1
+                    },
+                    "location": {
+                        "type": "geo:json",
+                        "value": {
+                            "type": "Point",
+                            "coordinates": [
+                                7.249663107,
+                                43.699122501
+                            ]
+                        }
+                    }
+                },
+                {
+                    "id": "TrafficFlowObserved:06088AU0029_001_1",
+                    "type": "TrafficFlowObserved",
+                    "name": {
+                        "type": "Text",
+                        "value": "PHILIPPE.COMPTAGE.SORTIE.NORD.TAUX.06088AU0029_001_1"
+                    },
+                    "dateModified": {
+                        "type": "DateTime",
+                        "value": "2021-04-05T19:36:42.00Z"
+                    },
+                    "dateObserved": {
+                        "type": "DateTime",
+                        "value": "2021-04-05T19:35:33.00Z"
+                    },
+                    "address": {
+                        "type": "PostalAddress",
+                        "value": {
+                            "streetAddress": "BRETELLE SORTIE SAINT PHILIPPE  VOIE PIERRE MATHIS CHAUSSEE NORD",
+                            "postalCode": "",
+                            "postOfficeBoxNumber": "",
+                            "addressLocality": "NICE",
+                            "addressRegion": "",
+                            "addressCountry": ""
+                        }
+                    },
+                    "occupancy": {
+                        "type": "Number",
+                        "value": 0
+                    },
+                    "location": {
+                        "type": "geo:json",
+                        "value": {
+                            "type": "Point",
+                            "coordinates": [
+                                7.253000539,
+                                43.701089603
+                            ]
+                        }
+                    }
+                }
+              ]

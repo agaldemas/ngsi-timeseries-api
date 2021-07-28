@@ -66,6 +66,7 @@ def query_entities_array(entity_type=None,  # In Path
                                    fiware_service=fiware_s,
                                    fiware_servicepath=fiware_sp,
                                    geo_query=geo_query)
+
     except NGSIUsageError as e:
         msg = "Bad Request Error: {}".format(e)
         logging.getLogger(__name__).error(msg, exc_info=True)
@@ -86,9 +87,14 @@ def query_entities_array(entity_type=None,  # In Path
         msg = "Something went wrong with QL. Error: {}".format(e)
         logging.getLogger(__name__).error(msg, exc_info=True)
         return msg, 500
-
+    """
+    logging.critical("testtesttest")
+    logging.getLogger(__name__).info(entities)
+    logging.getLogger(__name__).info("entities")
+    """
     if entities:
-        res = _prepare_response(entities,
+
+        """res = _prepare_response(entities,
                                 attrs,
                                 entity_type,
                                 entity_ids,
@@ -96,8 +102,8 @@ def query_entities_array(entity_type=None,  # In Path
                                 aggr_period,
                                 from_date,
                                 to_date,)
-        logging.getLogger(__name__).info("Query processed successfully")
-        return res
+        logging.getLogger(__name__).info("Query processed successfully")"""
+        return entities
 
     r = {
         "error": "Not Found",
