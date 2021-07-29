@@ -1301,8 +1301,62 @@ class SQLTranslator(base_translator.BaseTranslator):
         return result
 
     def _format_array_response(self, resultset, col_names, table_name, last_n):
+        """
+        format response to be like:
+            [
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 609
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 10.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:26.728+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 209
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 20.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:32.254+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room2",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 479
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 18.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-28T15:23:05.513+00:00"
+                    },
+                    "type": "Room"
+                }
+            ]
         
         
+        
+        """
         
         stmt = "select entity_attrs from {} " \
                "where table_name = ?".format(METADATA_TABLE_NAME)
@@ -1346,6 +1400,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             resultset = reversed(resultset)
 
         for r in resultset:
+            e={}
             for k, v in zip(col_names, r):
                 if k not in entity_attrs:
                     # implementation-specific columns not representing attrs
@@ -1361,26 +1416,21 @@ class SQLTranslator(base_translator.BaseTranslator):
 
                 elif original_name == self.TIME_INDEX_NAME:
                     v = self._get_isoformat(v)
-                    e.setdefault('index', []).append(v)
+                    attr_dict2 = e.setdefault(original_name, {})
+                    attr_dict2['values'] = v
+                    attr_dict2['type'] = original_type
+
 
                 else:
                     attr_dict = e.setdefault(original_name, {})
                     v = self._db_value_to_ngsi(v, original_type)
-                    #attr_dict.setdefault('values', []).append(v)
                     attr_dict['values'] = v
                     attr_dict['type'] = original_type
 
-                    entities2.append(e)
-                    entities={}
-                    
-                    logging.warning("test3")
-                    logging.warning(e)
+            entities2.append(e)
+            entities={}
 
-
-        logging.warning("entities_res")
-        logging.critical(entities2)
-
-        return [entities2]
+        return entities2
 
 
 
