@@ -1210,6 +1210,62 @@ class SQLTranslator(base_translator.BaseTranslator):
               fiware_service=None,
               fiware_servicepath=None,
               geo_query: SlfQuery = None):
+
+        """
+        query the database,
+        return data in an array of entities with individual values :
+            [
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 609
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 10.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:26.728+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 209
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 20.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:32.254+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room2",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 479
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 18.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-28T15:23:05.513+00:00"
+                    },
+                    "type": "Room"
+                }
+            ]
+
+        """
         
         last_n = self._parse_last_n(last_n)
         limit = self._parse_limit(limit)
@@ -1417,15 +1473,17 @@ class SQLTranslator(base_translator.BaseTranslator):
                 elif original_name == self.TIME_INDEX_NAME:
                     v = self._get_isoformat(v)
                     attr_dict2 = e.setdefault(original_name, {})
-                    attr_dict2['values'] = v
                     attr_dict2['type'] = original_type
+                    attr_dict2['value'] = v
+                    
 
 
                 else:
                     attr_dict = e.setdefault(original_name, {})
                     v = self._db_value_to_ngsi(v, original_type)
-                    attr_dict['values'] = v
                     attr_dict['type'] = original_type
+                    attr_dict['value'] = v
+                    
 
             entities2.append(e)
             entities={}
