@@ -771,13 +771,17 @@ class SQLTranslator(base_translator.BaseTranslator):
         return min(last_n, limit)
 
     def _get_where_clause(self, entity_ids, from_date, to_date, fiware_sp=None,
-                          geo_query=None):
+                          geo_query=None, pattern=None):
         clauses = []
         where_clause = ""
 
         if entity_ids:
             ids = ",".join("'{}'".format(e) for e in entity_ids)
             clauses.append(" entity_id in ({}) ".format(ids))
+
+        if pattern:
+            clauses.append(" entity_id like '%{}%' ".format(pattern))
+
         if from_date:
             clauses.append(" {} >= '{}'".format(self.TIME_INDEX_NAME,
                                                 self._parse_date(from_date)))
@@ -804,6 +808,7 @@ class SQLTranslator(base_translator.BaseTranslator):
 
         if len(clauses) > 0:
             where_clause = "where" + " and ".join(clauses)
+        
         return where_clause
 
     @staticmethod
@@ -1184,6 +1189,330 @@ class SQLTranslator(base_translator.BaseTranslator):
                                                  None)
             result.extend(entities)
         return result
+
+
+
+
+
+
+
+
+
+    def query_array(self,
+              attr_names=None,
+              entity_type=None,
+              entity_id=None,
+              entity_ids=None,
+              where_clause=None,
+              aggr_method=None,
+              aggr_period=None,
+              aggr_scope=None,
+              from_date=None,
+              to_date=None,
+              last_n=None,
+              limit=10000,
+              offset=0,
+              fiware_service=None,
+              fiware_servicepath=None,
+              geo_query: SlfQuery = None,
+              pattern=None):
+
+        """
+        query the database,
+        return data in an array of entities with individual values :
+            [
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 609
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 10.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:26.728+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 209
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 20.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:32.254+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room2",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 479
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 18.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-28T15:23:05.513+00:00"
+                    },
+                    "type": "Room"
+                }
+            ]
+
+        """
+        
+        last_n = self._parse_last_n(last_n)
+        limit = self._parse_limit(limit)
+
+        if last_n == 0 or limit == 0:
+            return []
+
+        if entity_id and entity_ids and pattern:
+            raise NGSIUsageError("Cannot use  entity_id, entity_ids and pattern "
+                                 "params in the same call.")
+
+        if aggr_method and aggr_method.lower() not in VALID_AGGR_METHODS:
+            raise UnsupportedOption("aggr_method={}".format(aggr_method))
+
+        if aggr_period and aggr_period.lower() not in VALID_AGGR_PERIODS:
+            raise UnsupportedOption("aggr_period={}".format(aggr_period))
+
+        # TODO check also entity_id and entity_type to not be SQL injection
+        if entity_id and not entity_type:
+            entity_type = self._get_entity_type(entity_id, fiware_service)
+
+            if not entity_type:
+                return []
+
+            if len(entity_type.split(',')) > 1:
+                raise AmbiguousNGSIIdError(entity_id)
+
+        if entity_id:
+            entity_ids = tuple([entity_id])
+
+        lower_attr_names = [a.lower() for a in attr_names] \
+            if attr_names else attr_names
+        select_clause = self._get_select_clause(lower_attr_names,
+                                                aggr_method,
+                                                aggr_period)
+        if not where_clause:
+            where_clause = self._get_where_clause(entity_ids,
+                                                  from_date,
+                                                  to_date,
+                                                  fiware_servicepath,
+                                                  geo_query,
+                                                  pattern)
+
+        order_group_clause = self._get_order_group_clause(aggr_method,
+                                                          aggr_period,
+                                                          select_clause,
+                                                          last_n)
+
+        if entity_type:
+            table_names = [self._et2tn(entity_type, fiware_service)]
+        else:
+            table_names = self._get_et_table_names(fiware_service)
+
+        limit = self._get_limit(limit, last_n)
+        offset = max(0, offset)
+
+        result = []
+        for tn in sorted(table_names):
+            op = "select {select_clause} " \
+                 "from {tn} " \
+                 "{where_clause} " \
+                 "{order_group_clause} " \
+                 "limit {limit} offset {offset}".format(
+                     select_clause=select_clause,
+                     tn=tn,
+                     where_clause=where_clause,
+                     order_group_clause=order_group_clause,
+                     limit=limit,
+                     offset=offset,
+                 )
+            try:
+                self.cursor.execute(op)
+            except Exception as e:
+                # TODO due to this except in case of sql errors,
+                # all goes fine, and users gets 404 as result
+                # Reason 1: fiware_service_path column in legacy dbs.
+                self.sql_error_handler(e)
+                self.logger.error(str(e), exc_info=True)
+                entities = []
+            else:
+                res = self.cursor.fetchall()
+                col_names = self._column_names_from_query_meta(
+                    self.cursor.description)
+                entities = self._format_array_response(res,
+                                                 col_names,
+                                                 tn,
+                                                 last_n)
+            result.extend(entities)
+
+        return result
+
+    def _format_array_response(self, resultset, col_names, table_name, last_n):
+        """
+        format response to be like:
+            [
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 609
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 10.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:26.728+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room1",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 209
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 20.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-27T15:44:32.254+00:00"
+                    },
+                    "type": "Room"
+                },
+                {
+                    "id": "Room2",
+                    "pressure": {
+                        "type": "Float",
+                        "values": 479
+                    },
+                    "temperature": {
+                        "type": "Float",
+                        "values": 18.5
+                    },
+                    "time_index": {
+                        "type": "DateTime",
+                        "values": "2021-07-28T15:23:05.513+00:00"
+                    },
+                    "type": "Room"
+                }
+            ]
+        
+        
+        
+        """
+        
+        stmt = "select entity_attrs from {} " \
+               "where table_name = ?".format(METADATA_TABLE_NAME)
+        try:
+            # TODO we tested using cache here, but with current "delete"
+            #  approach this causes issues scenario triggering the issue is:
+            #  a entity is create, delete is used to delete all values what
+            #  happens is that the table is empty, but metadata are still
+            #  there, so caching the query with res =
+            #  self._execute_query_via_cache(table_name, "metadata", stmt,
+            #  [table_name], self.default_ttl) actually create an entry in
+            #  the cache table_name, "metadata" in a following query call (
+            #  below ttl) the same cache can be called despite there is no
+            #  data. a possible solution is to create a cache based on query
+            #  parameters that would cache all the results
+            self.cursor.execute(stmt, [table_name])
+            res = self.cursor.fetchall()
+        except Exception as e:
+            self.sql_error_handler(e)
+            self.logger.error(str(e), exc_info=True)
+            res = {}
+
+        if len(res) == 0:
+            # See GH #173
+            tn = ".".join([x.strip('"') for x in table_name.split('.')])
+            self.cursor.execute(stmt, [tn])
+            res = self.cursor.fetchall()
+
+        if len(res) != 1:
+            msg = "Cannot have {} entries in table '{}' for PK '{}'"
+            msg = msg.format(len(res), METADATA_TABLE_NAME, table_name)
+            self.logger.error(msg)
+            raise RuntimeError(msg)
+
+        entities2 = []
+        entities = {}
+        entity_attrs = res[0][0]
+
+        if last_n:
+            # LastN induces DESC order, but we always return ASC order.
+            resultset = reversed(resultset)
+
+        for r in resultset:
+            e={}
+            for k, v in zip(col_names, r):
+                if k not in entity_attrs:
+                    # implementation-specific columns not representing attrs
+                    # e.g. fiware-servicepath
+                    continue
+
+                e_id = r[col_names.index('entity_id')]
+                e = entities.setdefault(e_id, {})
+                original_name, original_type = entity_attrs[k]
+
+                if original_name in (NGSI_TYPE, NGSI_ID):
+                    e[original_name] = v
+
+                elif original_name == self.TIME_INDEX_NAME:
+                    v = self._get_isoformat(v)
+                    attr_dict2 = e.setdefault(original_name, {})
+                    attr_dict2['type'] = original_type
+                    attr_dict2['value'] = v
+                    
+
+
+                else:
+                    attr_dict = e.setdefault(original_name, {})
+                    v = self._db_value_to_ngsi(v, original_type)
+                    attr_dict['type'] = original_type
+                    attr_dict['value'] = v
+                    
+
+            entities2.append(e)
+            entities={}
+
+        return entities2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     def _format_response(self, resultset, col_names, table_name, last_n):
         """
