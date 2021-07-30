@@ -191,6 +191,12 @@ parameters:
     type: string
     description: "A correctly formated regular expression. Retrieve entities
     whose ID matches the regular expression. Incompatible with id."
+  pattern:
+    in: query
+    name: idPattern
+    type: string
+    description: "A correctly formated regular expression. Retrieve entities
+    whose ID matches the regular expression. Incompatible with id."
   attrs:
     in: query
     name: attrs
@@ -1803,7 +1809,7 @@ paths:
         - $ref: '#/parameters/georel'
         - $ref: '#/parameters/geometry'
         - $ref: '#/parameters/coords'
-        - $ref: '#/parameters/idPattern'
+        - $ref: '#/parameters/pattern'
         
         # In Header...
         - $ref: '#/parameters/fiware-Service'
