@@ -224,7 +224,7 @@ parameters:
     whose ID matches the regular expression. Incompatible with id."
   pattern:
     in: query
-    name: idPattern
+    name: pattern
     type: string
     description: "A correctly formated regular expression. Retrieve entities
     whose ID matches the regular expression. Incompatible with id."
