@@ -808,7 +808,7 @@ class SQLTranslator(base_translator.BaseTranslator):
 
         if len(clauses) > 0:
             where_clause = "where" + " and ".join(clauses)
-        
+
         return where_clause
 
     @staticmethod
@@ -1190,33 +1190,24 @@ class SQLTranslator(base_translator.BaseTranslator):
             result.extend(entities)
         return result
 
-
-
-
-
-
-
-
-
     def query_array(self,
-              attr_names=None,
-              entity_type=None,
-              entity_id=None,
-              entity_ids=None,
-              where_clause=None,
-              aggr_method=None,
-              aggr_period=None,
-              aggr_scope=None,
-              from_date=None,
-              to_date=None,
-              last_n=None,
-              limit=10000,
-              offset=0,
-              fiware_service=None,
-              fiware_servicepath=None,
-              geo_query: SlfQuery = None,
-              pattern=None):
-
+                    attr_names=None,
+                    entity_type=None,
+                    entity_id=None,
+                    entity_ids=None,
+                    where_clause=None,
+                    aggr_method=None,
+                    aggr_period=None,
+                    aggr_scope=None,
+                    from_date=None,
+                    to_date=None,
+                    last_n=None,
+                    limit=10000,
+                    offset=0,
+                    fiware_service=None,
+                    fiware_servicepath=None,
+                    geo_query: SlfQuery = None,
+                    pattern=None):
         """
         query the database,
         return data in an array of entities with individual values :
@@ -1272,7 +1263,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             ]
 
         """
-        
+
         last_n = self._parse_last_n(last_n)
         limit = self._parse_limit(limit)
 
@@ -1356,9 +1347,9 @@ class SQLTranslator(base_translator.BaseTranslator):
                 col_names = self._column_names_from_query_meta(
                     self.cursor.description)
                 entities = self._format_array_response(res,
-                                                 col_names,
-                                                 tn,
-                                                 last_n)
+                                                       col_names,
+                                                       tn,
+                                                       last_n)
             result.extend(entities)
 
         return result
@@ -1416,11 +1407,11 @@ class SQLTranslator(base_translator.BaseTranslator):
                     "type": "Room"
                 }
             ]
-        
-        
-        
+
+
+
         """
-        
+
         stmt = "select entity_attrs from {} " \
                "where table_name = ?".format(METADATA_TABLE_NAME)
         try:
@@ -1463,7 +1454,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             resultset = reversed(resultset)
 
         for r in resultset:
-            e={}
+            e = {}
             for k, v in zip(col_names, r):
                 if k not in entity_attrs:
                     # implementation-specific columns not representing attrs
@@ -1482,37 +1473,17 @@ class SQLTranslator(base_translator.BaseTranslator):
                     attr_dict2 = e.setdefault(original_name, {})
                     attr_dict2['type'] = original_type
                     attr_dict2['value'] = v
-                    
-
 
                 else:
                     attr_dict = e.setdefault(original_name, {})
                     v = self._db_value_to_ngsi(v, original_type)
                     attr_dict['type'] = original_type
                     attr_dict['value'] = v
-                    
 
             entities2.append(e)
-            entities={}
+            entities = {}
 
         return entities2
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def _format_response(self, resultset, col_names, table_name, last_n):
         """
