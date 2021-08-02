@@ -23,11 +23,18 @@ def query_entities_array(entity_type=None,  # In Path
                  offset=0,
                  georel=None,
                  geometry=None,
-                 coords=None):
+                 coords=None,
+                 pattern=None):
     """
-    See /types/{entityType} in API Specification
+    See /entitiesArray/{entityType} in API Specification
     quantumleap.yml
     """
+
+    logging.warning("_query_pattern")
+    logging.warning(pattern)
+    logging.warning(entity_type)
+    #pattern='WeatherObserved:ENVIRO-METEOF'
+
     r, c = _validate_query_params(attrs,
                                   aggr_period,
                                   aggr_method,
@@ -65,7 +72,8 @@ def query_entities_array(entity_type=None,  # In Path
                                    offset=offset,
                                    fiware_service=fiware_s,
                                    fiware_servicepath=fiware_sp,
-                                   geo_query=geo_query)
+                                   geo_query=geo_query,
+                                   pattern=pattern)
 
     except NGSIUsageError as e:
         msg = "Bad Request Error: {}".format(e)

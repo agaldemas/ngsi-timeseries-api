@@ -771,13 +771,15 @@ class SQLTranslator(base_translator.BaseTranslator):
         return min(last_n, limit)
 
     def _get_where_clause(self, entity_ids, from_date, to_date, fiware_sp=None,
-                          geo_query=None):
+                          geo_query=None, pattern=None):
         clauses = []
         where_clause = ""
 
         if entity_ids:
             ids = ",".join("'{}'".format(e) for e in entity_ids)
             clauses.append(" entity_id in ({}) ".format(ids))
+        if pattern:
+            clauses.append(" entity_id like '%{}%' ".format(pattern))
         if from_date:
             clauses.append(" {} >= '{}'".format(self.TIME_INDEX_NAME,
                                                 self._parse_date(from_date)))
@@ -1209,7 +1211,8 @@ class SQLTranslator(base_translator.BaseTranslator):
               offset=0,
               fiware_service=None,
               fiware_servicepath=None,
-              geo_query: SlfQuery = None):
+              geo_query: SlfQuery = None,
+              pattern=None):
 
         """
         query the database,
@@ -1273,8 +1276,8 @@ class SQLTranslator(base_translator.BaseTranslator):
         if last_n == 0 or limit == 0:
             return []
 
-        if entity_id and entity_ids:
-            raise NGSIUsageError("Cannot use both entity_id and entity_ids "
+        if entity_id and entity_ids and pattern:
+            raise NGSIUsageError("Cannot use both entity_id and entity_ids and pattern"
                                  "params in the same call.")
 
         if aggr_method and aggr_method.lower() not in VALID_AGGR_METHODS:
@@ -1306,7 +1309,8 @@ class SQLTranslator(base_translator.BaseTranslator):
                                                   from_date,
                                                   to_date,
                                                   fiware_servicepath,
-                                                  geo_query)
+                                                  geo_query,
+                                                  pattern)
 
         order_group_clause = self._get_order_group_clause(aggr_method,
                                                           aggr_period,
