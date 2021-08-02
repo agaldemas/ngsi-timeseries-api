@@ -30,16 +30,10 @@ def query_entities_array(entity_type=None,  # In Path
     quantumleap.yml
     """
 
-    logging.warning("_query_pattern")
-    logging.warning(pattern)
-    logging.warning(entity_type)
-    #pattern='WeatherObserved:ENVIRO-METEOF'
-
     r, c = _validate_query_params(attrs,
                                   aggr_period,
                                   aggr_method,
-                                  aggr_scope,
-                                  options)
+                                  aggr_scope)
     if c != 200:
         return r, c
 
@@ -73,7 +67,8 @@ def query_entities_array(entity_type=None,  # In Path
                                    fiware_service=fiware_s,
                                    fiware_servicepath=fiware_sp,
                                    geo_query=geo_query,
-                                   pattern=pattern)
+                                   pattern=pattern,
+                                   options=options)
 
     except NGSIUsageError as e:
         msg = "Bad Request Error: {}".format(e)
@@ -120,47 +115,3 @@ def query_entities_array(entity_type=None,  # In Path
     logging.getLogger(__name__).info("No value found for query")
     return r, 404
 
-
-def _prepare_response(entities, attrs, entity_type, entity_ids,
-                      aggr_method, aggr_period, from_date, to_date):
-    entries = []
-    ignore = ('type', 'id', 'index')
-    for e in entities:
-        attributes = []
-        attrs = [at for at in sorted(e.keys()) if at not in ignore]
-        for at in attrs:
-            attributes.append({
-                'attrName': at,
-                'values': e[at]['values']
-            })
-        try:
-            f_date = dateutil.parser.isoparse(from_date).replace(
-                tzinfo=timezone.utc).isoformat()
-        except Exception as ex:
-            f_date = ''
-        try:
-            t_date = dateutil.parser.isoparse(to_date).replace(
-                tzinfo=timezone.utc).isoformat()
-        except Exception as ex:
-            t_date = ''
-        index = [f_date, t_date] if aggr_method and not aggr_period else e['index']
-        entity = {
-            'entityId': e['id'],
-            'index': index,
-            'attributes': attributes
-        }
-        entries.append(entity)
-    res = {
-        'entityType': entity_type,
-        'entities': entries
-    }
-    return res
-
-
-def query_entities_array_value(*args, **kwargs):
-    res = query_entities_array(*args, **kwargs)
-    if isinstance(res, dict):
-        res.pop('entityType', None)
-        res['values'] = res['entities']
-        res.pop('entities', None)
-    return res

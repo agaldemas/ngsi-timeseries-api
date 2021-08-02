@@ -1,4 +1,5 @@
 from datetime import datetime
+from os import truncate
 from geocoding.slf.geotypes import *
 from exceptions.exceptions import AmbiguousNGSIIdError, UnsupportedOption, \
     NGSIUsageError, InvalidParameterValue, InvalidHeaderValue
@@ -1212,7 +1213,8 @@ class SQLTranslator(base_translator.BaseTranslator):
               fiware_service=None,
               fiware_servicepath=None,
               geo_query: SlfQuery = None,
-              pattern=None):
+              pattern=None,
+              options=None):
 
         """
         query the database,
@@ -1355,12 +1357,13 @@ class SQLTranslator(base_translator.BaseTranslator):
                 entities = self._format_array_response(res,
                                                  col_names,
                                                  tn,
-                                                 last_n)
+                                                 last_n,
+                                                 options)
             result.extend(entities)
 
         return result
 
-    def _format_array_response(self, resultset, col_names, table_name, last_n):
+    def _format_array_response(self, resultset, col_names, table_name, last_n,options):
         """
         format response to be like:
             [
@@ -1460,7 +1463,6 @@ class SQLTranslator(base_translator.BaseTranslator):
             resultset = reversed(resultset)
 
         for r in resultset:
-            e={}
             for k, v in zip(col_names, r):
                 if k not in entity_attrs:
                     # implementation-specific columns not representing attrs
@@ -1476,19 +1478,22 @@ class SQLTranslator(base_translator.BaseTranslator):
 
                 elif original_name == self.TIME_INDEX_NAME:
                     v = self._get_isoformat(v)
-                    attr_dict2 = e.setdefault(original_name, {})
-                    attr_dict2['type'] = original_type
-                    attr_dict2['value'] = v
+                    if options:
+                        e[original_name]  = v
+                    else:
+                        attr_dict2 = e.setdefault(original_name, {})
+                        attr_dict2['type'] = original_type
+                        attr_dict2['value'] = v
                     
-
-
                 else:
-                    attr_dict = e.setdefault(original_name, {})
                     v = self._db_value_to_ngsi(v, original_type)
-                    attr_dict['type'] = original_type
-                    attr_dict['value'] = v
+                    if options:
+                        e[original_name] = v
+                    else:
+                        attr_dict = e.setdefault(original_name, {})
+                        attr_dict['type'] = original_type
+                        attr_dict['value'] = v
                     
-
             entities2.append(e)
             entities={}
 
