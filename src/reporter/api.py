@@ -5,6 +5,5 @@ def list_of_api():
         'subscriptions_url': '/v2/subscriptions',
         'entities_url': '/v2/entities',
         'types_url': '/v2/types',
-        'attributes_url': '/v2/attrs',
-        'entitiesArray_url': 'v2/entitiesArray'
+        'attributes_url': '/v2/attrs'
     }

@@ -779,10 +779,8 @@ class SQLTranslator(base_translator.BaseTranslator):
         if entity_ids:
             ids = ",".join("'{}'".format(e) for e in entity_ids)
             clauses.append(" entity_id in ({}) ".format(ids))
-
         if pattern:
             clauses.append(" entity_id like '%{}%' ".format(pattern))
-
         if from_date:
             clauses.append(" {} >= '{}'".format(self.TIME_INDEX_NAME,
                                                 self._parse_date(from_date)))
@@ -809,7 +807,6 @@ class SQLTranslator(base_translator.BaseTranslator):
 
         if len(clauses) > 0:
             where_clause = "where" + " and ".join(clauses)
-        
         return where_clause
 
     @staticmethod
@@ -1216,7 +1213,8 @@ class SQLTranslator(base_translator.BaseTranslator):
               fiware_service=None,
               fiware_servicepath=None,
               geo_query: SlfQuery = None,
-              pattern=None):
+              pattern=None,
+              options=None):
 
         """
         query the database,
@@ -1281,7 +1279,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             return []
 
         if entity_id and entity_ids and pattern:
-            raise NGSIUsageError("Cannot use  entity_id, entity_ids and pattern "
+            raise NGSIUsageError("Cannot use both entity_id and entity_ids and pattern"
                                  "params in the same call.")
 
         if aggr_method and aggr_method.lower() not in VALID_AGGR_METHODS:
