@@ -115,4 +115,3 @@ def query_entities_array(entity_type=None,  # In Path
     logging.getLogger(__name__).info("No value found for query")
     return r, 404
 
-
