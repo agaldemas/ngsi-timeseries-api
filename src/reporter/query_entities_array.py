@@ -90,22 +90,8 @@ def query_entities_array(entity_type=None,  # In Path
         msg = "Something went wrong with QL. Error: {}".format(e)
         logging.getLogger(__name__).error(msg, exc_info=True)
         return msg, 500
-    """
-    logging.critical("testtesttest")
-    logging.getLogger(__name__).info(entities)
-    logging.getLogger(__name__).info("entities")
-    """
+    
     if entities:
-
-        """res = _prepare_response(entities,
-                                attrs,
-                                entity_type,
-                                entity_ids,
-                                aggr_method,
-                                aggr_period,
-                                from_date,
-                                to_date,)
-        logging.getLogger(__name__).info("Query processed successfully")"""
         return entities
 
     r = {
@@ -114,4 +100,3 @@ def query_entities_array(entity_type=None,  # In Path
     }
     logging.getLogger(__name__).info("No value found for query")
     return r, 404
-
