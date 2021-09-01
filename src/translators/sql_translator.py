@@ -1279,8 +1279,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             return []
 
         if entity_id and entity_ids and pattern:
-            raise NGSIUsageError("Cannot use both entity_id and entity_ids and pattern"
-                                 "params in the same call.")
+            raise NGSIUsageError("Cannot use both entity_id and entity_ids and pattern params in the same call.")
 
         if aggr_method and aggr_method.lower() not in VALID_AGGR_METHODS:
             raise UnsupportedOption("aggr_method={}".format(aggr_method))
