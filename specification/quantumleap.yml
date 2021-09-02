@@ -115,37 +115,37 @@ definitions:
         $ref: '#/definitions/IndexArray'
       values:
         $ref: '#/definitions/ValuesArray'
+
   
-ListEntitiesResponse:
-  title: List Entities response
-  example:
-    type: Room
-    id: DC_S1-D41
-    temperature:
-      value: 35.6
-      type: Number
-    dateObserved: 
-      type: DateTime
-      value: '2015-06-04T07:20:27.378Z'
-  type: object
-  properties:
-    type:
-      description: ''
-      example: Room
-      type: string
-    id:
-      description: ''
-      example: DC_S1-D41
-      type: string
-    dateObserved:
-      description: ''
-      example: '2015-06-04T07:20:27.378Z'
-       type: DateTime
-  required:
-    - type
-    - id
-    - dateObserved
-  
+  ListEntitiesResponse:
+    title: List Entities response
+    example:
+      type: Room
+      id: DC_S1-D41
+      temperature:
+        value: 35.6
+        type: Number
+      dateObserved: 
+        type: DateTime
+        value: '2015-06-04T07:20:27.378Z'
+    type: object
+    properties:
+      type:
+        description: ''
+        example: Room
+        type: string
+      id:
+        description: ''
+        example: DC_S1-D41
+        type: string
+      dateObserved:
+        description: ''
+        example: '2015-06-04T07:20:27.378Z'
+        type: DateTime
+    required:
+      - type
+      - id
+      - dateObserved
 
 
 ################################################################################
@@ -811,7 +811,7 @@ paths:
                 "error": "Not Found",
                 "description": "No records were found for such query."
               }
-
+              
   /v2/entities/{entityId}/attrs/{attrName}:
     get:
       operationId: reporter.query_1T1E1A.query_1T1E1A

@@ -1,4 +1,3 @@
-
 def list_of_api():
     return {
         'notify_url': '/v2/notify',
