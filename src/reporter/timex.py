@@ -20,18 +20,41 @@ def _attribute(notification: dict, attr_name: str) -> MaybeString:
     return maybe_value(notification, attr_name, 'value')
 
 
+def _attribute_key_values(notification: dict, attr_name: str) -> MaybeString:
+    return maybe_value(notification, attr_name)
+
+
 def _meta_attribute(notification: dict, attr_name: str, meta_name: str) \
         -> MaybeString:
     return maybe_value(notification,
                        attr_name, 'metadata', meta_name, 'value')
 
 
-def _iter_metadata(notification: dict, meta_name: str) -> Iterable[MaybeString]:
+def _json_ld_meta_attribute(
+        notification: dict,
+        attr_name: str,
+        meta_name: str) -> MaybeString:
+    return maybe_value(notification,
+                       attr_name, meta_name)
+
+
+def _iter_metadata(
+        notification: dict,
+        meta_name: str) -> Iterable[MaybeString]:
     for attr_name in iter_entity_attrs(notification):
         yield _meta_attribute(notification, attr_name, meta_name)
 
 
-def time_index_priority_list(custom_index: str, notification: dict) -> datetime:
+def _iter_json_ld_metadata(
+        notification: dict,
+        meta_name: str) -> Iterable[MaybeString]:
+    for attr_name in iter_entity_attrs(notification):
+        yield _json_ld_meta_attribute(notification, attr_name, meta_name)
+
+
+def time_index_priority_list(
+        custom_index: str,
+        notification: dict) -> datetime:
     """
     Returns the next possible time_index value using the strategy described in
     the function select_time_index_value.
@@ -53,6 +76,18 @@ def time_index_priority_list(custom_index: str, notification: dict) -> datetime:
 
     # The most recent timestamp metadata
     yield latest_from_str_rep(_iter_metadata(notification, "timestamp"))
+
+    # The most recent observedAt json-ld metadata
+    yield latest_from_str_rep(_iter_json_ld_metadata(notification, "observedAt"))
+
+    # The most recent modifiedAt json-ld metadata
+    yield latest_from_str_rep(_iter_json_ld_metadata(notification, "modifiedAt"))
+
+    # observedAt attribute
+    yield to_datetime(_attribute_key_values(notification, "observedAt"))
+
+    # modifiedAt attribute
+    yield to_datetime(_attribute_key_values(notification, "modifiedAt"))
 
     # dateModified attribute
     yield to_datetime(_attribute(notification, "dateModified"))
@@ -97,7 +132,8 @@ def select_time_index_value(custom_index: str, notification: dict) -> datetime:
     """
     current_time = datetime.now()
 
-    for index_candidate in time_index_priority_list(custom_index, notification):
+    for index_candidate in time_index_priority_list(
+            custom_index, notification):
         if index_candidate:
             return index_candidate
 

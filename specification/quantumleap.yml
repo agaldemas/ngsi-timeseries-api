@@ -1,7 +1,7 @@
 swagger: '2.0'  # For 3.0 see (https://github.com/zalando/connexion/issues/420)
 info:
   title: "QuantumLeap API"
-  version: "0.8.2-dev"      # we'll keep it aligned with QL version
+  version: "0.8.3-dev"      # we'll keep it aligned with QL version
 host: "localhost:8668"  # it'll run in the same container, hence localhost.
 produces:
   - text/plain
@@ -63,6 +63,27 @@ definitions:
                 type: "DateTime"
                 value: 2017-06-19T11:46:45.00Z
 
+  queryInput:
+    type: object
+    required:
+    - "entities"
+    - "attrs"
+    properties:
+      entities:
+        type: array
+        items:
+          $ref: '#/definitions/Entity'
+      attrs:
+        type: array
+        items:
+          $ref: '#/definitions/AttributesArray'
+    example:
+      entities: 
+        - id: Kitchen
+          type: Room
+      attrs:
+          "temperature"
+
 
 ################################################################################
 # DEFINITIONS: Response objects
@@ -115,37 +136,43 @@ definitions:
         $ref: '#/definitions/IndexArray'
       values:
         $ref: '#/definitions/ValuesArray'
+
   
-ListEntitiesResponse:
-  title: List Entities response
-  example:
-    type: Room
-    id: DC_S1-D41
-    temperature:
-      value: 35.6
-      type: Number
-    dateObserved: 
-      type: DateTime
-      value: '2015-06-04T07:20:27.378Z'
-  type: object
-  properties:
-    type:
-      description: ''
-      example: Room
+  ListEntitiesResponse:
+    title: List Entities response
+    example:
+      type: Room
+      id: DC_S1-D41
+      temperature:
+        value: 35.6
+        type: Number
+      dateObserved: 
+        type: DateTime
+        value: '2015-06-04T07:20:27.378Z'
+    type: object
+    properties:
+      type:
+        description: ''
+        example: Room
+        type: string
+      id:
+        description: ''
+        example: DC_S1-D41
+        type: string
+      dateObserved:
+        description: ''
+        example: '2015-06-04T07:20:27.378Z'
+        type: DateTime
+    required:
+      - type
+      - id
+      - dateObserved
+      
+  AttributesArray:
+    type: string
+    items:
       type: string
-    id:
-      description: ''
-      example: DC_S1-D41
-      type: string
-    dateObserved:
-      description: ''
-      example: '2015-06-04T07:20:27.378Z'
-       type: DateTime
-  required:
-    - type
-    - id
-    - dateObserved
-  
+    description: "Array of the attributes name"
 
 
 ################################################################################
@@ -166,6 +193,14 @@ parameters:
     type: string
     description: "The corresponding 'fiware-servicepath' header.
     See http://fiware-orion.readthedocs.io/en/latest/user/multitenancy/index.html#multi-tenancy"
+  fiware-correlator:
+    in: header
+    name: Fiware-Correlator
+    required: false
+    type: string
+    description: "The request correlation ID Context Broker forwards in
+    notification messages.
+    See https://fiware-orion.readthedocs.io/en/latest/admin/logs/index.html"
 
 ################################################################################
 # PARAMETERS: IN PATH
@@ -363,8 +398,13 @@ parameters:
     to the table are decommissioned and no further writes are possible. In fact,
     race conditions are possible if entities of that type are POSTed to the
     notify endpoint while the underlying clean-up procedure is in progress."
-
-
+  taskStatus:
+    in: query
+    name: taskStatus
+    type: string
+    enum: [pending, succeeded, failed]
+    description: "Optional parameter to filter tasks by status in the work
+    queue management endpoints."
 
 ################################################################################
 # PATHS: META
@@ -401,7 +441,7 @@ paths:
                 "version": "0.0.1"
               }
 
-  /config:
+  /management/config:
     post:
       operationId: reporter.reporter.config
       summary: "(To Be Implemented) Customize your persistance configuration to
@@ -689,6 +729,65 @@ paths:
         500:
           description: "Internal server error."
 
+  /v2/op/query:
+    post:
+      operationId: reporter.query.query
+      summary: "Query QuantumLeap for the latest value of entity."
+      description: ""
+      parameters:
+        - in: body
+          name: entities
+          required: true
+          schema:
+            $ref: '#/definitions/queryInput'
+        - $ref: '#/parameters/fiware-Service'
+        - $ref: '#/parameters/fiware-ServicePath'
+      tags:
+        - input
+      responses:
+        200:
+          description: OK
+          schema:
+            type: object
+            properties:
+              entityId:
+                type: string
+              entityType:
+                type: string
+              attrName:
+                type: string
+          examples:
+            application/json:
+              {
+                  "entityId": "Kitchen1",
+                  "entityType": "Kitchen",
+                  "temperature":
+                    {
+                      "type": "Number",
+                      "value": 24.1
+                    },
+                  "pressure":
+                    {
+                      "type": "Number",
+                      "value": 10.1
+                    }
+              }
+        404:
+          description: "Not Found"
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              description:
+                type: string
+          examples:
+            application/json:
+              {
+                "error": "Not Found",
+                "description": "No records were found for such query."
+              }
+
 ################################################################################
 # PATHS: OUTPUT
 ################################################################################
@@ -717,23 +816,21 @@ paths:
             properties:
               entityId:
                 type: string
+              entityType:
+                type: string
               index:
-                $ref: '#/definitions/IndexArray'
-              type:
                 type: string
           examples:
             application/json:
               [{
-                    "id": "Kitchen1",
-                    "index": [
-                      "2018-01-07T15:44:59"],
-                    "type": "Kitchen"
+                  "entityId": "Kitchen1",
+                  "index": "2018-01-07T15:44:59",
+                  "entityType": "Kitchen"
               },
               {
-                    "id": "Kitchen2",
-                    "index": [
-                      "2018-01-07T15:44:59"],
-                    "type": "Kitchen"
+                  "entityId": "Kitchen2",
+                  "index": "2018-01-07T15:44:59",
+                  "entityType": "Kitchen"
               }]
         404:
           description: "Not Found"
@@ -811,7 +908,7 @@ paths:
                 "error": "Not Found",
                 "description": "No records were found for such query."
               }
-
+              
   /v2/entities/{entityId}/attrs/{attrName}:
     get:
       operationId: reporter.query_1T1E1A.query_1T1E1A
@@ -849,6 +946,8 @@ paths:
             properties:
               entityId:
                 type: string
+              entityType:
+                type: string
               attrName:
                 type: string
               index:
@@ -859,6 +958,7 @@ paths:
             application/json:
               {
                     "entityId": "Kitchen1",
+                    "entityType": "Kitchen",
                     "attrName": "temperature",
                     "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                     "2018-01-07T15:44:59"],
@@ -974,6 +1074,8 @@ paths:
             properties:
               entityId:
                 type: string
+              entityType:
+                type: string
               index:
                 $ref: '#/definitions/IndexArray'
               attributes:
@@ -984,6 +1086,7 @@ paths:
             application/json:
               {
                   "entityId": "Kitchen1",
+                  "entityType": "Kitchen",
                   "index": ["2018-01-05T15:44:34", "2018-01-06T15:44:59",
                             "2018-01-07T15:44:59"],
                   "attributes": [
@@ -1873,137 +1976,3 @@ paths:
                     }
                   ]
               }
-
-  /v2/entitiesArray/{entityType}:
-    get:
-      operationId: reporter.query_entities_array.query_entities_array
-      summary: "History of N attributes of N entities of
-      the same type."
-      description: "For example, query the average pressure, temperature and
-      humidity of this month in all the weather stations."
-      tags:
-        - queries
-      parameters:
-        # In Path...
-        - $ref: '#/parameters/entityTypeInPath'
-        # In Query...
-        - $ref: '#/parameters/id'
-        - $ref: '#/parameters/attrs'
-        - $ref: '#/parameters/aggrMethod'
-        - $ref: '#/parameters/aggrPeriod'
-        - $ref: '#/parameters/aggrScope'
-        - $ref: '#/parameters/options'
-        - $ref: '#/parameters/fromDate'
-        - $ref: '#/parameters/toDate'
-        - $ref: '#/parameters/lastN'
-        - $ref: '#/parameters/limit'
-        - $ref: '#/parameters/offset'
-        - $ref: '#/parameters/georel'
-        - $ref: '#/parameters/geometry'
-        - $ref: '#/parameters/coords'
-        - $ref: '#/parameters/pattern'
-        
-        # In Header...
-        - $ref: '#/parameters/fiware-Service'
-        - $ref: '#/parameters/fiware-ServicePath'
-      responses:
-        200:
-          description: OK
-          schema:
-            type: object
-            properties:
-              id:
-                type: string
-              type:
-                type: string
-              attributes:
-                type: array
-                items:
-                  $ref: '#/definitions/AttributeValues'
-          examples:
-            # TODO: Maybe for this 'query all' we cloud keep a per-type index.
-            application/json:
-              [
-                {
-                    "id": "TrafficFlowObserved:06088AU0025_001_1",
-                    "type": "TrafficFlowObserved",
-                    "name": {
-                        "type": "Text",
-                        "value": "PHILIPPE.COMPTAGE.SORTIE.SUD.TAUX.06088AU0025_001_1",
-                    },
-                    "dateModified": {
-                        "type": "DateTime",
-                        "value": "2021-04-05T19:36:41.00Z"
-                    },
-                    "dateObserved": {
-                        "type": "DateTime",
-                        "value": "2021-04-05T19:35:33.00Z"
-                    },
-                    "address": {
-                        "type": "PostalAddress",
-                        "value": {
-                            "streetAddress": "BRETELLE SORTIE SAINT PHILIPPE VOIE MATHIS CHAUSSEE SUD",
-                            "postalCode": "",
-                            "postOfficeBoxNumber": "",
-                            "addressLocality": "NICE",
-                            "addressRegion": "",
-                            "addressCountry": ""
-                        }
-                    },
-                    "occupancy": {
-                        "type": "Number",
-                        "value": -1
-                    },
-                    "location": {
-                        "type": "geo:json",
-                        "value": {
-                            "type": "Point",
-                            "coordinates": [
-                                7.249663107,
-                                43.699122501
-                            ]
-                        }
-                    }
-                },
-                {
-                    "id": "TrafficFlowObserved:06088AU0029_001_1",
-                    "type": "TrafficFlowObserved",
-                    "name": {
-                        "type": "Text",
-                        "value": "PHILIPPE.COMPTAGE.SORTIE.NORD.TAUX.06088AU0029_001_1"
-                    },
-                    "dateModified": {
-                        "type": "DateTime",
-                        "value": "2021-04-05T19:36:42.00Z"
-                    },
-                    "dateObserved": {
-                        "type": "DateTime",
-                        "value": "2021-04-05T19:35:33.00Z"
-                    },
-                    "address": {
-                        "type": "PostalAddress",
-                        "value": {
-                            "streetAddress": "BRETELLE SORTIE SAINT PHILIPPE  VOIE PIERRE MATHIS CHAUSSEE NORD",
-                            "postalCode": "",
-                            "postOfficeBoxNumber": "",
-                            "addressLocality": "NICE",
-                            "addressRegion": "",
-                            "addressCountry": ""
-                        }
-                    },
-                    "occupancy": {
-                        "type": "Number",
-                        "value": 0
-                    },
-                    "location": {
-                        "type": "geo:json",
-                        "value": {
-                            "type": "Point",
-                            "coordinates": [
-                                7.253000539,
-                                43.701089603
-                            ]
-                        }
-                    }
-                }
-              ]

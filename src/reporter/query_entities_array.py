@@ -30,16 +30,10 @@ def query_entities_array(entity_type=None,  # In Path
     quantumleap.yml
     """
 
-    logging.warning("_query_idPattern")
-    logging.warning(pattern)
-    logging.warning(entity_type)
-    pattern = 'WeatherObserved:ENVIRO-METEOF'
-
     r, c = _validate_query_params(attrs,
                                   aggr_period,
                                   aggr_method,
-                                  aggr_scope,
-                                  options)
+                                  aggr_scope)
     if c != 200:
         return r, c
 
@@ -57,24 +51,26 @@ def query_entities_array(entity_type=None,  # In Path
     entity_ids = None
     if id_:
         entity_ids = [s.strip() for s in id_.split(',') if s]
-
+    
+        
     try:
         with translator_for(fiware_s) as trans:
             entities = trans.query_array(attr_names=attrs,
-                                         entity_type=entity_type,
-                                         entity_ids=entity_ids,
-                                         aggr_method=aggr_method,
-                                         aggr_period=aggr_period,
-                                         aggr_scope=aggr_scope,
-                                         from_date=from_date,
-                                         to_date=to_date,
-                                         last_n=last_n,
-                                         limit=limit,
-                                         offset=offset,
-                                         fiware_service=fiware_s,
-                                         fiware_servicepath=fiware_sp,
-                                         geo_query=geo_query,
-                                         pattern=pattern)
+                                   entity_type=entity_type,
+                                   entity_ids=entity_ids,
+                                   aggr_method=aggr_method,
+                                   aggr_period=aggr_period,
+                                   aggr_scope=aggr_scope,
+                                   from_date=from_date,
+                                   to_date=to_date,
+                                   last_n=last_n,
+                                   limit=limit,
+                                   offset=offset,
+                                   fiware_service=fiware_s,
+                                   fiware_servicepath=fiware_sp,
+                                   geo_query=geo_query,
+                                   pattern=pattern,
+                                   options=options)
 
     except NGSIUsageError as e:
         msg = "Bad Request Error: {}".format(e)
@@ -96,7 +92,7 @@ def query_entities_array(entity_type=None,  # In Path
         msg = "Something went wrong with QL. Error: {}".format(e)
         logging.getLogger(__name__).error(msg, exc_info=True)
         return msg, 500
-
+    
     if entities:
         return entities
 
