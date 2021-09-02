@@ -13,12 +13,10 @@ from geocoding.slf import SlfQuery
 import dateutil.parser
 from typing import Any, List, Optional, Sequence
 from uuid import uuid4
-import pickle
 
 from cache.factory import get_cache, is_cache_available
 from translators.insert_splitter import to_insert_batches
 from utils.connection_manager import Borg
-
 # NGSI TYPES
 # Based on Orion output because official docs don't say much about these :(
 NGSI_DATETIME = 'DateTime'
@@ -137,9 +135,13 @@ class SQLTranslator(base_translator.BaseTranslator):
         self.logger.debug("Translation completed | time={} msec".format(
             str(time_difference)))
 
+    def get_db_cache_name(self):
+        return self.dbCacheName
+
     def sql_error_handler(self, exception):
         raise NotImplementedError
 
+    # TODO is this still needed?
     def _refresh(self, entity_types, fiware_service=None):
         """
         Used for testing purposes only!
@@ -366,7 +368,17 @@ class SQLTranslator(base_translator.BaseTranslator):
             start_time = datetime.now()
 
             for batch in to_insert_batches(rows):
-                self.cursor.executemany(stmt, batch)
+                res = self.cursor.executemany(stmt, batch)
+                # new version of crate does not bomb anymore when
+                # something goes wrong in multi entries
+                # simply it returns -2 for each row that have an issue
+                # TODO: improve error handling.
+                # using batches, we don't need to fail the whole set
+                # but only failing batches.
+                if isinstance(res, list):
+                    for i in range(len(res)):
+                        if res[i]['rowcount'] < 0:
+                            raise Exception('An insert failed')
 
             dt = datetime.now() - start_time
             time_difference = (dt.days * 24 * 60 * 60 + dt.seconds) \
@@ -449,7 +461,9 @@ class SQLTranslator(base_translator.BaseTranslator):
             return True
         return False
 
-    # TODO this logic is too simple
+    # TODO this logic is too simple. looks like this actually only used
+    # in row 67 of reporter.py and in test_validate_notifivation (i.e
+    # most probably we can remove
     @staticmethod
     def is_text(attr_type):
         # TODO: verify: same logic in two different places!
@@ -515,17 +529,19 @@ class SQLTranslator(base_translator.BaseTranslator):
     @staticmethod
     def _is_ngsi_array(attr, attr_t):
         return (attr_t == NGSI_STRUCTURED_VALUE
-                and 'value' in attr and isinstance(attr['value'], list)) or attr_t == "Array"
+                and 'value' in attr and isinstance(attr['value'],
+                                                   list)) or attr_t == "Array"
 
     @staticmethod
     def _is_ngsi_object(attr, attr_t):
-        return attr_t == NGSI_STRUCTURED_VALUE or ('value' in attr and isinstance(attr['value'], dict))
+        return attr_t == NGSI_STRUCTURED_VALUE or (
+            'value' in attr and isinstance(attr['value'], dict))
 
     @staticmethod
     def _is_ngsi_ld_datetime_property(attr):
         if 'type' in attr and attr[
                 'type'] == 'Property' and 'value' in attr and isinstance(
-                    attr['value'], dict) \
+                attr['value'], dict) \
             and '@type' in attr['value'] and attr['value'][
                 '@type'] == 'DateTime':
             return True
@@ -544,13 +560,15 @@ class SQLTranslator(base_translator.BaseTranslator):
                 return attr['value']
             elif attr['value'] is not None:
                 return float(attr['value'])
-        except ValueError:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+        except (ValueError, TypeError) as e:
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
         else:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
 
     @staticmethod
@@ -558,8 +576,9 @@ class SQLTranslator(base_translator.BaseTranslator):
         if 'value' in attr and SQLTranslator._is_iso_date(attr['value']):
             return attr['value']
         else:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
 
     @staticmethod
@@ -571,13 +590,15 @@ class SQLTranslator(base_translator.BaseTranslator):
                 return attr['value']
             elif attr['value'] is not None:
                 return int(float(attr['value']))
-        except ValueError:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+        except (ValueError, TypeError) as e:
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
         else:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
 
     @staticmethod
@@ -594,8 +615,9 @@ class SQLTranslator(base_translator.BaseTranslator):
         elif isinstance(attr['value'], bool):
             return attr['value']
         else:
-            logging.warning('{} cannot be cast to {} replaced with None'.format(
-                attr.get('value', None), attr.get('type', None)))
+            logging.warning(
+                '{} cannot be cast to {} replaced with None'.format(
+                    attr.get('value', None), attr.get('type', None)))
             return None
 
     @staticmethod
@@ -624,12 +646,15 @@ class SQLTranslator(base_translator.BaseTranslator):
 
     @staticmethod
     def _ngsi_ld_datetime_to_db(attr):
-        if SQLTranslator._is_ngsi_ld_datetime_property(attr) and SQLTranslator._is_iso_date(attr['value']['@value']):
+        if SQLTranslator._is_ngsi_ld_datetime_property(
+                attr) and SQLTranslator._is_iso_date(attr['value']['@value']):
             return attr['value']['@value']
         else:
             if 'value' in attr:
-                logging.warning('{} cannot be cast to {} replaced with None'.format(
-                    attr['value'].get('@value', None), attr['value'].get('@type', None)))
+                logging.warning(
+                    '{} cannot be cast to {} replaced with None'.format(
+                        attr['value'],
+                        'datetime'))
             else:
                 logging.warning(
                     'attribute "value" is missing, cannot perform cast')
@@ -662,7 +687,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             self._create_metadata_table()
             self._cache(self.dbCacheName,
                         METADATA_TABLE_NAME,
-                        None,
+                        "",
                         self.default_ttl)
 
         # Bring translation table!
@@ -710,7 +735,7 @@ class SQLTranslator(base_translator.BaseTranslator):
         :return: list(unicode)
         """
         stmt = "select distinct table_name from {}".format(METADATA_TABLE_NAME)
-        key = None
+        key = ""
         if fiware_service:
             key = fiware_service.lower()
             where = " where table_name ~* '\"{}{}\"[.].*'"
@@ -730,11 +755,16 @@ class SQLTranslator(base_translator.BaseTranslator):
             return []
         return [r[0] for r in table_names]
 
-    def _get_select_clause(self, attr_names, aggr_method, aggr_period):
+    def _get_select_clause(
+            self,
+            attr_names,
+            aggr_method,
+            aggr_period,
+            prefix=''):
         if not attr_names:
-            return '*'
+            return prefix + '*'
 
-        attrs = ['entity_type', 'entity_id']
+        attrs = [prefix + 'entity_type', prefix + 'entity_id']
         if aggr_method:
             if aggr_period:
                 attrs.append(
@@ -742,13 +772,14 @@ class SQLTranslator(base_translator.BaseTranslator):
                         aggr_period, self.TIME_INDEX_NAME,
                         self.TIME_INDEX_NAME)
                 )
-            # TODO: https://github.com/orchestracities/ngsi-timeseries-api/issues/106
+            # TODO:
+            # https://github.com/orchestracities/ngsi-timeseries-api/issues/106
             m = '{}("{}") as "{}"'
             attrs.extend(m.format(aggr_method, a, a) for a in set(attr_names))
 
         else:
-            attrs.append(self.TIME_INDEX_NAME)
-            attrs.extend('"{}"'.format(a) for a in attr_names)
+            attrs.append(prefix + self.TIME_INDEX_NAME)
+            attrs.extend(prefix + '"{}"'.format(a) for a in attr_names)
 
         select = ','.join(attrs)
         return select
@@ -772,7 +803,7 @@ class SQLTranslator(base_translator.BaseTranslator):
         return min(last_n, limit)
 
     def _get_where_clause(self, entity_ids, from_date, to_date, fiware_sp=None,
-                          geo_query=None, pattern=None):
+                          geo_query=None):
         clauses = []
         where_clause = ""
 
@@ -782,25 +813,25 @@ class SQLTranslator(base_translator.BaseTranslator):
         if pattern:
             clauses.append(" entity_id like '%{}%' ".format(pattern))
         if from_date:
-            clauses.append(" {} >= '{}'".format(self.TIME_INDEX_NAME,
-                                                self._parse_date(from_date)))
+            clauses.append(" {}{} >= '{}'".format(prefix, self.TIME_INDEX_NAME,
+                                                  self._parse_date(from_date)))
         if to_date:
-            clauses.append(" {} <= '{}'".format(self.TIME_INDEX_NAME,
-                                                self._parse_date(to_date)))
+            clauses.append(" {}{} <= '{}'".format(prefix, self.TIME_INDEX_NAME,
+                                                  self._parse_date(to_date)))
 
         if fiware_sp:
             # Match prefix of fiware service path
             if fiware_sp == '/':
                 clauses.append(
-                    " " + FIWARE_SERVICEPATH + " ~* '/.*'")
+                    " " + prefix + FIWARE_SERVICEPATH + " ~* '/.*'")
             else:
                 clauses.append(
-                    " " + FIWARE_SERVICEPATH + " ~* '"
+                    " " + prefix + FIWARE_SERVICEPATH + " ~* '"
                     + fiware_sp + "($|/.*)'")
         else:
             # Match prefix of fiware service path
-            clauses.append(" " + FIWARE_SERVICEPATH + " = ''")
-
+            clauses.append(" " + prefix + FIWARE_SERVICEPATH + " = ''")
+        # TODO implement prefix also for geo_clause
         geo_clause = self._get_geo_clause(geo_query)
         if geo_clause:
             clauses.append(geo_clause)
@@ -1133,44 +1164,28 @@ class SQLTranslator(base_translator.BaseTranslator):
             for tn in table_names:
                 if "." in tn:
                     table_names.remove(tn)
-
         limit = min(10000, limit)
         offset = max(0, offset)
         len_tn = 0
         result = []
-        stmt = ''
+        stmt = ""
         if len(table_names) > 0:
             for tn in sorted(table_names):
                 len_tn += 1
+                stmt += "select " \
+                        "entity_id, " \
+                        "entity_type, " \
+                        "max(time_index) as time_index " \
+                        "from {tn} {where_clause} " \
+                        "group by entity_id, entity_type".format(
+                            tn=tn,
+                            where_clause=where_clause
+                        )
                 if len_tn != len(table_names):
-                    stmt += "select " \
-                            "entity_id, " \
-                            "entity_type, " \
-                            "max(time_index) as time_index " \
-                            "from {tn} {where_clause} " \
-                            "group by entity_id, entity_type " \
-                            "union all ".format(
-                                tn=tn,
-                                where_clause=where_clause
-                            )
-                else:
-                    stmt += "select " \
-                            "entity_id, " \
-                            "entity_type, " \
-                            "max(time_index) as time_index " \
-                            "from {tn} {where_clause} " \
-                            "group by entity_id, entity_type ".format(
-                                tn=tn,
-                                where_clause=where_clause
-                            )
+                    stmt += " union all "
 
-            # TODO ORDER BY time_index asc is removed for the time being
-            #  till we have a solution for
-            #  https://github.com/crate/crate/issues/9854
-            op = stmt + "limit {limit} offset {offset}".format(
-                offset=offset,
-                limit=limit
-            )
+            op = stmt + " ORDER BY time_index DESC, entity_type, entity_id limit {limit} offset {offset}".format(
+                offset=offset, limit=limit)
 
             try:
                 self.cursor.execute(op)
@@ -1183,169 +1198,88 @@ class SQLTranslator(base_translator.BaseTranslator):
                 col_names = ['entity_id', 'entity_type', 'time_index']
                 entities = self._format_response(res,
                                                  col_names,
-                                                 tn,
+                                                 table_names,
                                                  None)
             result.extend(entities)
         return result
 
-
-
-
-
-
-
-
-
-    def query_array(self,
-              attr_names=None,
-              entity_type=None,
-              entity_id=None,
-              entity_ids=None,
-              where_clause=None,
-              aggr_method=None,
-              aggr_period=None,
-              aggr_scope=None,
-              from_date=None,
-              to_date=None,
-              last_n=None,
-              limit=10000,
-              offset=0,
-              fiware_service=None,
-              fiware_servicepath=None,
-              geo_query: SlfQuery = None,
-              pattern=None,
-              options=None):
-
-        """
-        query the database,
-        return data in an array of entities with individual values :
-            [
-                {
-                    "id": "Room1",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 609
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 10.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-27T15:44:26.728+00:00"
-                    },
-                    "type": "Room"
-                },
-                {
-                    "id": "Room1",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 209
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 20.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-27T15:44:32.254+00:00"
-                    },
-                    "type": "Room"
-                },
-                {
-                    "id": "Room2",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 479
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 18.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-28T15:23:05.513+00:00"
-                    },
-                    "type": "Room"
-                }
-            ]
-
-        """
-        
-        last_n = self._parse_last_n(last_n)
-        limit = self._parse_limit(limit)
-
-        if last_n == 0 or limit == 0:
+    def query_last_value(self,
+                         entity_ids=None,
+                         entity_type=None,
+                         attr_names=None,
+                         from_date=None,
+                         to_date=None,
+                         limit=10000,
+                         offset=0,
+                         fiware_service=None,
+                         fiware_servicepath=None):
+        if limit == 0:
             return []
-
-        if entity_id and entity_ids and pattern:
-            raise NGSIUsageError("Cannot use both entity_id and entity_ids and pattern params in the same call.")
-
-        if aggr_method and aggr_method.lower() not in VALID_AGGR_METHODS:
-            raise UnsupportedOption("aggr_method={}".format(aggr_method))
-
-        if aggr_period and aggr_period.lower() not in VALID_AGGR_PERIODS:
-            raise UnsupportedOption("aggr_period={}".format(aggr_period))
-
-        # TODO check also entity_id and entity_type to not be SQL injection
-        if entity_id and not entity_type:
-            entity_type = self._get_entity_type(entity_id, fiware_service)
-
-            if not entity_type:
-                return []
-
-            if len(entity_type.split(',')) > 1:
-                raise AmbiguousNGSIIdError(entity_id)
-
-        if entity_id:
-            entity_ids = tuple([entity_id])
+        # todo filter only selected attributes.
 
         lower_attr_names = [a.lower() for a in attr_names] \
             if attr_names else attr_names
-        select_clause = self._get_select_clause(lower_attr_names,
-                                                aggr_method,
-                                                aggr_period)
-        if not where_clause:
-            where_clause = self._get_where_clause(entity_ids,
-                                                  from_date,
-                                                  to_date,
-                                                  fiware_servicepath,
-                                                  geo_query,
-                                                  pattern)
-
-        order_group_clause = self._get_order_group_clause(aggr_method,
-                                                          aggr_period,
-                                                          select_clause,
-                                                          last_n)
 
         if entity_type:
             table_names = [self._et2tn(entity_type, fiware_service)]
         else:
             table_names = self._get_et_table_names(fiware_service)
 
-        limit = self._get_limit(limit, last_n)
+        if fiware_service is None:
+            for tn in table_names:
+                if "." in tn:
+                    table_names.remove(tn)
+        limit = min(10000, limit)
         offset = max(0, offset)
-
+        len_tn = 0
         result = []
-        for tn in sorted(table_names):
-            op = "select {select_clause} " \
-                 "from {tn} " \
-                 "{where_clause} " \
-                 "{order_group_clause} " \
-                 "limit {limit} offset {offset}".format(
-                     select_clause=select_clause,
-                     tn=tn,
-                     where_clause=where_clause,
-                     order_group_clause=order_group_clause,
-                     limit=limit,
-                     offset=offset,
-                 )
+        stmt = ""
+        if len(table_names) > 0:
+            for tn in sorted(table_names):
+                len_tn += 1
+                prefix = 'a{len_tn}.'.format(
+                    len_tn=len_tn
+                )
+                select_clause = self._get_select_clause(lower_attr_names, None,
+                                                        None, prefix=prefix)
+                where_clause_no_prefix = self._get_where_clause(
+                    entity_ids, from_date, to_date, fiware_servicepath, None)
+                where_clause = self._get_where_clause(entity_ids,
+                                                      from_date,
+                                                      to_date,
+                                                      fiware_servicepath,
+                                                      None, prefix=prefix)
+                stmt += "select {select} " \
+                        "from {tn} as a{len_tn} " \
+                        "join (select " \
+                        "entity_id, entity_type, " \
+                        "max(time_index) as time_index " \
+                        "from {tn} {where_clause_no_prefix} " \
+                        "group by entity_id, entity_type) b{len_tn} " \
+                        "on a{len_tn}.entity_id = b{len_tn}.entity_id " \
+                        "and a{len_tn}.entity_type = b{len_tn}.entity_type " \
+                        "and a{len_tn}.time_index = b{len_tn}.time_index " \
+                        "{where_clause} ".format(
+                            select=select_clause,
+                            tn=tn,
+                            len_tn=len_tn,
+                            where_clause_no_prefix=where_clause_no_prefix,
+                            where_clause=where_clause
+                        )
+                if len_tn != len(table_names):
+                    stmt += " union all "
+
+            # TODO ORDER BY time_index asc is removed for the time being
+            #  till we have a solution for
+            #  https://github.com/crate/crate/issues/9854
+            op = stmt + "ORDER BY time_index DESC limit {limit} offset {offset}".format(
+                offset=offset,
+                limit=limit
+            )
+
             try:
                 self.cursor.execute(op)
             except Exception as e:
-                # TODO due to this except in case of sql errors,
-                # all goes fine, and users gets 404 as result
-                # Reason 1: fiware_service_path column in legacy dbs.
                 self.sql_error_handler(e)
                 self.logger.error(str(e), exc_info=True)
                 entities = []
@@ -1353,175 +1287,22 @@ class SQLTranslator(base_translator.BaseTranslator):
                 res = self.cursor.fetchall()
                 col_names = self._column_names_from_query_meta(
                     self.cursor.description)
-                entities = self._format_array_response(res,
+                entities = self._format_response(res,
                                                  col_names,
-                                                 tn,
-                                                 last_n,
-                                                 options)
+                                                 table_names,
+                                                 None,
+                                                 True)
             result.extend(entities)
-
         return result
-
-    def _format_array_response(self, resultset, col_names, table_name, last_n,options):
-        """
-        format response to be like:
-            [
-                {
-                    "id": "Room1",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 609
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 10.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-27T15:44:26.728+00:00"
-                    },
-                    "type": "Room"
-                },
-                {
-                    "id": "Room1",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 209
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 20.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-27T15:44:32.254+00:00"
-                    },
-                    "type": "Room"
-                },
-                {
-                    "id": "Room2",
-                    "pressure": {
-                        "type": "Float",
-                        "values": 479
-                    },
-                    "temperature": {
-                        "type": "Float",
-                        "values": 18.5
-                    },
-                    "time_index": {
-                        "type": "DateTime",
-                        "values": "2021-07-28T15:23:05.513+00:00"
-                    },
-                    "type": "Room"
-                }
-            ]
-        
-        
-        
-        """
-        
-        stmt = "select entity_attrs from {} " \
-               "where table_name = ?".format(METADATA_TABLE_NAME)
-        try:
-            # TODO we tested using cache here, but with current "delete"
-            #  approach this causes issues scenario triggering the issue is:
-            #  a entity is create, delete is used to delete all values what
-            #  happens is that the table is empty, but metadata are still
-            #  there, so caching the query with res =
-            #  self._execute_query_via_cache(table_name, "metadata", stmt,
-            #  [table_name], self.default_ttl) actually create an entry in
-            #  the cache table_name, "metadata" in a following query call (
-            #  below ttl) the same cache can be called despite there is no
-            #  data. a possible solution is to create a cache based on query
-            #  parameters that would cache all the results
-            self.cursor.execute(stmt, [table_name])
-            res = self.cursor.fetchall()
-        except Exception as e:
-            self.sql_error_handler(e)
-            self.logger.error(str(e), exc_info=True)
-            res = {}
-
-        if len(res) == 0:
-            # See GH #173
-            tn = ".".join([x.strip('"') for x in table_name.split('.')])
-            self.cursor.execute(stmt, [tn])
-            res = self.cursor.fetchall()
-
-        if len(res) != 1:
-            msg = "Cannot have {} entries in table '{}' for PK '{}'"
-            msg = msg.format(len(res), METADATA_TABLE_NAME, table_name)
-            self.logger.error(msg)
-            raise RuntimeError(msg)
-
-        entities2 = []
-        entities = {}
-        entity_attrs = res[0][0]
-
-        if last_n:
-            # LastN induces DESC order, but we always return ASC order.
-            resultset = reversed(resultset)
-
-        for r in resultset:
-            for k, v in zip(col_names, r):
-                if k not in entity_attrs:
-                    # implementation-specific columns not representing attrs
-                    # e.g. fiware-servicepath
-                    continue
-
-                e_id = r[col_names.index('entity_id')]
-                e = entities.setdefault(e_id, {})
-                original_name, original_type = entity_attrs[k]
-
-                if original_name in (NGSI_TYPE, NGSI_ID):
-                    e[original_name] = v
-
-                elif original_name == self.TIME_INDEX_NAME:
-                    v = self._get_isoformat(v)
-                    if options:
-                        e[original_name]  = v
-                    else:
-                        attr_dict2 = e.setdefault(original_name, {})
-                        attr_dict2['type'] = original_type
-                        attr_dict2['value'] = v
-                    
-                else:
-                    v = self._db_value_to_ngsi(v, original_type)
-                    if options:
-                        e[original_name] = v
-                    else:
-                        attr_dict = e.setdefault(original_name, {})
-                        attr_dict['type'] = original_type
-                        attr_dict['value'] = v
-                    
-            entities2.append(e)
-            entities={}
-
-        return entities2
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def _format_response(self, resultset, col_names, table_name, last_n):
         """
         :param resultset: list of query results for one entity_type
         :param col_names: list of columns affected in the query
-        :param table_name: name of table where the query took place.
+        :param table_names: names of tables where the query took place.
         :param last_n: see last_n in query method.
         :param aggr_method: True if used in the request, false otherwise.
+        :param last_value: True if we return a single value for entity.
 
         :return: list of dicts. Possible scenarios
 
@@ -1561,8 +1342,12 @@ class SQLTranslator(base_translator.BaseTranslator):
 
         Indexes elements are time steps in ISO format.
         """
-        stmt = "select entity_attrs from {} " \
-               "where table_name = ?".format(METADATA_TABLE_NAME)
+        if isinstance(table_names, str):
+            table_names = [table_names]
+        cursors = ', '.join(list(map(lambda x: '?', table_names)))
+        stmt = "select table_name, entity_attrs from {} " \
+               "where table_name in ({})".format(METADATA_TABLE_NAME, cursors)
+
         try:
             # TODO we tested using cache here, but with current "delete"
             #  approach this causes issues scenario triggering the issue is:
@@ -1575,55 +1360,65 @@ class SQLTranslator(base_translator.BaseTranslator):
             #  below ttl) the same cache can be called despite there is no
             #  data. a possible solution is to create a cache based on query
             #  parameters that would cache all the results
-            self.cursor.execute(stmt, [table_name])
+            self.cursor.execute(stmt, table_names)
             res = self.cursor.fetchall()
         except Exception as e:
             self.sql_error_handler(e)
             self.logger.error(str(e), exc_info=True)
             res = {}
 
-        if len(res) == 0:
-            # See GH #173
-            tn = ".".join([x.strip('"') for x in table_name.split('.')])
-            self.cursor.execute(stmt, [tn])
-            res = self.cursor.fetchall()
-
-        if len(res) != 1:
-            msg = "Cannot have {} entries in table '{}' for PK '{}'"
-            msg = msg.format(len(res), METADATA_TABLE_NAME, table_name)
-            self.logger.error(msg)
-            raise RuntimeError(msg)
-
         entities = {}
-        entity_attrs = res[0][0]
 
         if last_n:
             # LastN induces DESC order, but we always return ASC order.
             resultset = reversed(resultset)
 
-        for r in resultset:
-            for k, v in zip(col_names, r):
-                if k not in entity_attrs:
-                    # implementation-specific columns not representing attrs
-                    # e.g. fiware-servicepath
-                    continue
+        for t in table_names:
+            entity_attrs = [tup[1] for tup in res if tup[0] == t]
+            if len(entity_attrs) == 0:
+                continue
+            if len(entity_attrs) > 1:
+                msg = "Cannot have {} entries in table '{}' for PK '{}'"
+                msg = msg.format(len(res), METADATA_TABLE_NAME, t)
+                self.logger.error(msg)
+                raise RuntimeError(msg)
+            entity_attrs = entity_attrs[0]
+            idx_entity_type = col_names.index('entity_type')
+            if idx_entity_type < 0:
+                msg = "entity_type not available"
+                self.logger.error(msg)
+                raise RuntimeError(msg)
+            entity_type_resultset = [
+                item for item in resultset if item[idx_entity_type].lower() in t]
+            for r in entity_type_resultset:
+                for k, v in zip(col_names, r):
+                    if k not in entity_attrs:
+                        # implementation-specific columns not representing attrs
+                        # e.g. fiware-servicepath
+                        continue
 
-                e_id = r[col_names.index('entity_id')]
-                e = entities.setdefault(e_id, {})
-                original_name, original_type = entity_attrs[k]
+                    e_id = r[col_names.index('entity_id')]
+                    e = entities.setdefault(e_id, {})
+                    original_name, original_type = entity_attrs[k]
 
-                if original_name in (NGSI_TYPE, NGSI_ID):
-                    e[original_name] = v
+                    if original_name in (NGSI_TYPE, NGSI_ID):
+                        e[original_name] = v
 
-                elif original_name == self.TIME_INDEX_NAME:
-                    v = self._get_isoformat(v)
-                    e.setdefault('index', []).append(v)
+                    elif original_name == self.TIME_INDEX_NAME:
+                        v = self._get_isoformat(v)
+                        if single_value:
+                            e.setdefault('dateModified', v)
+                        else:
+                            e.setdefault('index', []).append(v)
 
-                else:
-                    attr_dict = e.setdefault(original_name, {})
-                    v = self._db_value_to_ngsi(v, original_type)
-                    attr_dict.setdefault('values', []).append(v)
-                    attr_dict['type'] = original_type
+                    else:
+                        attr_dict = e.setdefault(original_name, {})
+                        v = self._db_value_to_ngsi(v, original_type)
+                        if single_value:
+                            attr_dict.setdefault('value', v)
+                        else:
+                            attr_dict.setdefault('values', []).append(v)
+                        attr_dict['type'] = original_type
 
         return [entities[k] for k in sorted(entities.keys())]
 
@@ -1669,7 +1464,7 @@ class SQLTranslator(base_translator.BaseTranslator):
         op = "delete from {} {}".format(table_name, where_clause)
         try:
             self.cursor.execute(op)
-            key = None
+            key = ""
             if fiware_service:
                 key = fiware_service.lower()
             self._remove_from_cache(self.dbCacheName, table_name)
@@ -1694,7 +1489,7 @@ class SQLTranslator(base_translator.BaseTranslator):
         try:
             self.cursor.execute(op, [table_name])
             self._remove_from_cache(self.dbCacheName, table_name)
-            key = None
+            key = ""
             if fiware_service:
                 key = fiware_service.lower()
             self._remove_from_cache(key, "tableNames")
@@ -1702,6 +1497,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             self.sql_error_handler(e)
             self.logger.error(str(e), exc_info=True)
 
+        # TODO this can be removed most probably
         if self.cursor.rowcount == 0 and table_name.startswith('"'):
             # See GH #173
             old_tn = ".".join([x.strip('"') for x in table_name.split('.')])
@@ -1811,40 +1607,37 @@ class SQLTranslator(base_translator.BaseTranslator):
             # if attribute is complex assume it as an NGSI StructuredValue
             # TODO we should support type name different from NGSI types
             # but mapping to NGSI types
-            if self._attr_is_structured(attr):
-                return self.NGSI_TO_SQL[NGSI_STRUCTURED_VALUE]
-            else:
-                value = attr.get('value', None) or attr.get('object', None)
-                sql_type = self.NGSI_TO_SQL[NGSI_TEXT]
-                if isinstance(value, list):
-                    sql_type = self.NGSI_TO_SQL['Array']
-                elif value is not None and isinstance(value, dict):
-                    if attr_t == 'Property' \
-                            and '@type' in value \
-                            and value['@type'] == 'DateTime':
-                        sql_type = self.NGSI_TO_SQL[NGSI_DATETIME]
-                    else:
-                        sql_type = self.NGSI_TO_SQL[NGSI_STRUCTURED_VALUE]
-                elif isinstance(value, int):
-                    sql_type = self.NGSI_TO_SQL['Integer']
-                elif isinstance(value, float):
-                    sql_type = self.NGSI_TO_SQL['Number']
-                elif isinstance(value, bool):
-                    sql_type = self.NGSI_TO_SQL['Boolean']
-                elif self._is_iso_date(value):
+            value = attr.get('value', None) or attr.get('object', None)
+            sql_type = self.NGSI_TO_SQL[NGSI_TEXT]
+            if isinstance(value, list):
+                sql_type = self.NGSI_TO_SQL['Array']
+            elif value is not None and isinstance(value, dict):
+                if '@type' in value and value['@type'] == 'DateTime' \
+                        and '@value' in value \
+                        and self._is_iso_date(value['@value']):
                     sql_type = self.NGSI_TO_SQL[NGSI_DATETIME]
+                elif self._attr_is_structured(attr):
+                    sql_type = self.NGSI_TO_SQL[NGSI_STRUCTURED_VALUE]
+            elif isinstance(value, int) and not isinstance(value, bool):
+                sql_type = self.NGSI_TO_SQL['Integer']
+            elif isinstance(value, float):
+                sql_type = self.NGSI_TO_SQL['Number']
+            elif isinstance(value, bool):
+                sql_type = self.NGSI_TO_SQL['Boolean']
+            elif self._is_iso_date(value):
+                sql_type = self.NGSI_TO_SQL[NGSI_DATETIME]
 
-                supported_types = ', '.join(self.NGSI_TO_SQL.keys())
-                msg = ("'{}' is not a supported NGSI type"
-                       " for Attribute:  '{}' "
-                       " and id : '{}'. "
-                       "Please use any of the following: {}. "
-                       "Falling back to {}.")
-                self.logger.warning(msg.format(
-                    attr_t, attr, entity_id, supported_types,
-                    sql_type))
+            supported_types = ', '.join(self.NGSI_TO_SQL.keys())
+            msg = ("'{}' is not a supported NGSI type"
+                   " for Attribute:  '{}' "
+                   " and id : '{}'. "
+                   "Please use any of the following: {}. "
+                   "Falling back to {}.")
+            self.logger.warning(msg.format(
+                attr_t, attr, entity_id, supported_types,
+                sql_type))
 
-                return sql_type
+            return sql_type
 
         else:
             # Github issue 44: Disable indexing for long string
@@ -1865,8 +1658,7 @@ class SQLTranslator(base_translator.BaseTranslator):
             try:
                 value = self.cache.get(tenant_name, key)
                 if value:
-                    res = pickle.loads(value)
-                    return res
+                    return value
             except Exception as e:
                 self.logger.warning("Caching not available, metadata data may "
                                     "not be consistent: " + str(e),
@@ -1896,8 +1688,6 @@ class SQLTranslator(base_translator.BaseTranslator):
     def _cache(self, tenant_name, key, value=None, ex=None):
         if self.cache:
             try:
-                if value:
-                    value = pickle.dumps(value)
                 self.cache.put(tenant_name, key, value, ex)
             except Exception as e:
                 self.logger.warning("Caching not available, metadata data may "
