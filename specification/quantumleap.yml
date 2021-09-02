@@ -848,7 +848,7 @@ paths:
                 "description": "No records were found for such query."
               }
 # new operation to get entities as an array
-  /v2/entitiesArray:
+  /v2/entitiesArray/{type}:
     get:
       operationId: reporter.query_array.query_array
       summary: "List of entities history as an array"
